@@ -1,0 +1,31 @@
+# Runs the ccpkg registry server and its web frontend together.
+# The web container reaches the registry over the compose network,
+# so only the published ports are exposed to the host.
+services:
+  ccpkg-server:
+    image: git.virtualworld.fr/gglinnk/ccpm-server:latest
+    build:
+      context: .
+      dockerfile: services/ccpkg-server/Dockerfile
+    command: ["serve", "--addr", "0.0.0.0:8080", "--data", "/data"]
+    volumes:
+      - ccpkg-data:/data
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  ccpkg-web:
+    image: git.virtualworld.fr/gglinnk/ccpm-web:latest
+    build:
+      context: .
+      dockerfile: services/ccpkg-web/Dockerfile
+    environment:
+      CCPKG_SERVER: "http://ccpkg-server:8080"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - ccpkg-server
+    restart: unless-stopped
+
+volumes:
+  ccpkg-data:

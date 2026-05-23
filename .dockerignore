@@ -1,0 +1,8 @@
+target
+.git
+upstream
+ccpkg-data
+**/node_modules
+**/.env
+services/ccpkg-web/.svelte-kit
+services/ccpkg-web/build

@@ -1,0 +1,29 @@
+# User-side deployment of a ccpkg registry and its web frontend.
+# Runs published images, so no source checkout or local build is needed:
+#
+#   docker compose -f docker/docker-compose.yml up -d
+#
+# Image tags and host ports are overridable through a sibling .env file;
+# see .env.example.
+services:
+  ccpkg-server:
+    image: ${CCPKG_IMAGE:-git.virtualworld.fr/gglinnk/ccpm-server:latest}
+    command: ["serve", "--addr", "0.0.0.0:8080", "--data", "/data"]
+    volumes:
+      - ccpkg-data:/data
+    ports:
+      - "${CCPKG_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  ccpkg-web:
+    image: ${CCPKG_WEB_IMAGE:-git.virtualworld.fr/gglinnk/ccpm-web:latest}
+    environment:
+      CCPKG_SERVER: "http://ccpkg-server:8080"
+    ports:
+      - "${CCPKG_WEB_PORT:-3000}:3000"
+    depends_on:
+      - ccpkg-server
+    restart: unless-stopped
+
+volumes:
+  ccpkg-data:
