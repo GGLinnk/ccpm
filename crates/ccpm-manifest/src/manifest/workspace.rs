@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::backend_config::BackendConfig;
 use crate::manifest::dependency::Dependency;
+use crate::manifest::targets::Targets;
 use crate::manifest::workspace_package::WorkspacePackage;
 
 /// The `[workspace]` table at a workspace-root manifest.
@@ -22,7 +22,7 @@ pub struct Workspace {
     /// Dependencies shared by every member.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, Dependency>,
-    /// Backend selection shared by every member.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backend: Option<BackendConfig>,
+    /// Targets shared by every member that declares none of its own.
+    #[serde(default, skip_serializing_if = "Targets::is_empty")]
+    pub targets: Targets,
 }

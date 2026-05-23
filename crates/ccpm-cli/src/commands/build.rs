@@ -9,7 +9,7 @@ use crate::context::{self, ProjectEnv};
 /// Build the application in the current project.
 pub fn run(args: &BuildArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd)?;
+    let env = ProjectEnv::load(&cwd, args.target.as_deref(), args.backend.as_deref())?;
 
     let profile = if args.release {
         Profile::Release

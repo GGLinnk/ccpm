@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ccpm_core::{BackendKind, Profile};
-use ccpm_manifest::{Manifest, ProfileConfig};
+use ccpm_core::{BackendKind, Profile, Target};
+use ccpm_manifest::{Manifest, ProfileConfig, Targets};
 
 use crate::discover;
 use crate::error::{Error, Result};
@@ -68,26 +68,41 @@ impl LoadedPackage {
         self.workspace.as_ref()
     }
 
-    /// The backend a manifest explicitly declares.
+    /// The `[targets]` that apply to this package.
     ///
-    /// Member `[backend]` wins over the workspace `[workspace.backend]`;
-    /// the result is `None` when neither manifest declares one.
-    pub fn configured_backend(&self) -> Option<BackendKind> {
-        if let Some(backend) = &self.manifest.backend {
-            return Some(backend.default.clone());
+    /// The member's own `[targets]` win; a member that declares none inherits
+    /// the workspace `[workspace.targets]`.
+    pub fn targets(&self) -> &Targets {
+        if !self.manifest.targets.is_empty() {
+            return &self.manifest.targets;
         }
         if let Some(workspace) = &self.workspace
             && let Some(section) = &workspace.manifest().workspace
-            && let Some(backend) = &section.backend
+            && !section.targets.is_empty()
         {
-            return Some(backend.default.clone());
+            return &section.targets;
         }
-        None
+        &self.manifest.targets
     }
 
-    /// The backend selected by the manifests, or the built-in default.
-    pub fn effective_backend(&self) -> BackendKind {
-        self.configured_backend().unwrap_or_default()
+    /// The target built when none is named on the command line.
+    pub fn default_target(&self) -> Option<&Target> {
+        self.targets().default_target()
+    }
+
+    /// The backend that builds `target`, honoring an explicit `override_name`.
+    ///
+    /// Returns `None` when the target is not declared, or when the override
+    /// names a backend the target does not list.
+    pub fn backend_for(
+        &self,
+        target: &Target,
+        override_name: Option<&BackendKind>,
+    ) -> Option<BackendKind> {
+        self.targets()
+            .get(target)
+            .and_then(|spec| spec.select_backend(override_name))
+            .cloned()
     }
 
     /// The configuration for `profile`, merging the workspace layer beneath

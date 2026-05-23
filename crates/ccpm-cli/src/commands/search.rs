@@ -8,7 +8,9 @@ use crate::context;
 
 /// Search the package index for matching package names.
 pub fn run(args: &SearchArgs) -> Result<()> {
-    let plugin = context::resolve_plugin(&context::default_backend())?;
+    let cwd = std::env::current_dir().context("determining the current directory")?;
+    let backend = context::resolve_backend(args.backend.as_deref(), &cwd)?;
+    let plugin = context::resolve_plugin(&backend)?;
     let matches = plugin
         .search(&args.query)
         .context("searching the package index")?;

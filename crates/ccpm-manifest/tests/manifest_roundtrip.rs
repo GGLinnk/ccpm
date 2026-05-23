@@ -13,9 +13,8 @@ language = "cpp"
 kind = "app"
 description = "Nintendo Switch diagnostics homebrew"
 
-[package.targets]
-default = "switch"
-switch = { enabled = true }
+[targets]
+switch = ["dkpm"]
 
 [package.nacp]
 title = "NX Diag"
@@ -50,9 +49,6 @@ debug = true
 opt-level = 2
 debug = false
 strip = true
-
-[backend]
-default = "native"
 "#;
 
 const NXDISPLAYLIB_LIB_MANIFEST: &str = r#"
@@ -78,8 +74,8 @@ fn parses_the_app_manifest_fields() {
     assert_eq!(package.language, Language::Cpp);
     assert_eq!(package.kind, PackageKind::App);
     assert_eq!(
-        package.targets.default,
-        Some(Target::new("switch").unwrap()),
+        manifest.targets.default_target(),
+        Some(&Target::new("switch").unwrap()),
     );
     assert_eq!(package.build.cxx_std, Some(LanguageStandard::GnuCpp17));
 
@@ -90,9 +86,14 @@ fn parses_the_app_manifest_fields() {
         Some(Dependency::Git { .. }),
     ));
 
+    let switch = Target::new("switch").unwrap();
+    let switch_spec = manifest
+        .targets
+        .get(&switch)
+        .expect("switch target declared");
     assert_eq!(
-        manifest.backend.expect("has [backend]").default,
-        BackendKind::native(),
+        switch_spec.select_backend(None),
+        Some(&BackendKind::new("dkpm").unwrap()),
     );
 }
 

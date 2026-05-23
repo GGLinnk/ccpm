@@ -1,6 +1,6 @@
 //! Compiler and linker flag composition.
 
-use ccpm_core::{LanguageStandard, Profile};
+use ccpm_core::{BackendKind, LanguageStandard, Profile, Target};
 use ccpm_manifest::{BuildConfig, ProfileConfig};
 use ccpm_toolchain::Toolchain;
 
@@ -51,6 +51,31 @@ pub(crate) fn all_defines(build: &BuildConfig, toolchain: &dyn Toolchain) -> Vec
     let mut defines = toolchain.target_defines();
     defines.extend(build.defines.iter().cloned());
     defines
+}
+
+/// Defines that announce the build's target and backend to source code, so a
+/// project can adapt with `#ifdef CCPM_TARGET_SWITCH` or
+/// `#ifdef CCPM_BACKEND_GCC`.
+pub(crate) fn target_backend_defines(target: &Target, backend: &BackendKind) -> Vec<String> {
+    vec![
+        format!("CCPM_TARGET_{}", define_token(target.as_str())),
+        format!("CCPM_BACKEND_{}", define_token(backend.as_str())),
+    ]
+}
+
+/// Uppercase an identifier and map every non-alphanumeric byte to `_`, so it
+/// is a valid C preprocessor identifier.
+fn define_token(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Linked libraries: the portlib link names followed by the toolchain's
@@ -156,6 +181,16 @@ mod tests {
     fn link_libraries_append_the_toolchain_defaults() {
         let libraries = link_libraries(&["deko3d".to_owned()], &StubToolchain);
         assert_eq!(libraries, ["deko3d", "c"]);
+    }
+
+    #[test]
+    fn target_and_backend_defines_are_uppercased() {
+        let defines = target_backend_defines(
+            &Target::new("switch").unwrap(),
+            &BackendKind::new("dkpm").unwrap(),
+        );
+        assert!(defines.contains(&"CCPM_TARGET_SWITCH".to_owned()));
+        assert!(defines.contains(&"CCPM_BACKEND_DKPM".to_owned()));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use ccpm_backend::{BackendSet, Error as BackendError};
 use ccpm_build::{BuildReport, BuildRequest, Error as BuildError};
-use ccpm_core::{BackendKind, Profile};
+use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_plugin::{PluginStore, ProcessBackend};
 use ccpm_workspace::LoadedPackage;
 
@@ -18,19 +18,78 @@ pub struct ProjectEnv {
 }
 
 impl ProjectEnv {
-    /// Discover the project enclosing `start` and start its backend plugin.
-    pub fn load(start: &Path) -> Result<Self> {
+    /// Discover the project enclosing `start`, choose the target and its
+    /// backend, and start that backend's plugin.
+    ///
+    /// `target_override` and `backend_override` come from `--target` and
+    /// `--backend`; each falls back to the manifest's `[targets]` declaration.
+    pub fn load(
+        start: &Path,
+        target_override: Option<&str>,
+        backend_override: Option<&str>,
+    ) -> Result<Self> {
         let package = LoadedPackage::discover(start)
             .context("no ccpm project found in the current directory or any parent")?;
-        let backend = package.configured_backend().unwrap_or_else(default_backend);
+        let target = select_target(&package, target_override)?;
+        let backend = select_backend(&package, &target, backend_override)?;
         let plugin = resolve_plugin(&backend)?;
         Ok(ProjectEnv { package, plugin })
     }
 }
 
-/// The backend used when a project declares none: the bundled devkitPro plugin.
-pub fn default_backend() -> BackendKind {
-    BackendKind::new("dkpm").expect("\"dkpm\" is a valid backend identifier")
+/// Choose the target to build: the `--target` value, or the manifest's
+/// default. The target must be declared in `[targets]`.
+fn select_target(package: &LoadedPackage, override_id: Option<&str>) -> Result<Target> {
+    let target = match override_id {
+        Some(id) => Target::new(id).context("invalid target identifier")?,
+        None => package.default_target().cloned().context(
+            "no target to build; declare one in [targets] (mark it `default = true` \
+             when there are several) or pass --target <name>",
+        )?,
+    };
+    if package.targets().get(&target).is_none() {
+        bail!("target {target} is not declared in [targets]; pass a declared --target");
+    }
+    Ok(target)
+}
+
+/// Choose the backend for `target`: the `--backend` value if it is one of the
+/// target's candidates, otherwise the target's first candidate.
+fn select_backend(
+    package: &LoadedPackage,
+    target: &Target,
+    override_id: Option<&str>,
+) -> Result<BackendKind> {
+    let override_kind = override_id
+        .map(BackendKind::new)
+        .transpose()
+        .context("invalid backend name")?;
+    package
+        .backend_for(target, override_kind.as_ref())
+        .with_context(|| match override_id {
+            Some(id) => format!("backend {id:?} is not a candidate for target {target}"),
+            None => format!("target {target} declares no backend in [targets]"),
+        })
+}
+
+/// Resolve a backend for a command that may run outside a project.
+///
+/// An explicit `--backend` wins; otherwise the enclosing project's default
+/// target supplies it. With neither, there is no plugin to talk to.
+pub fn resolve_backend(flag: Option<&str>, start: &Path) -> Result<BackendKind> {
+    if let Some(name) = flag {
+        return BackendKind::new(name).with_context(|| format!("invalid backend name {name:?}"));
+    }
+    let package = LoadedPackage::discover(start).context(
+        "no --backend given and no ccpm project here; \
+         pass --backend <name> or run inside a project",
+    )?;
+    let target = package.default_target().cloned().context(
+        "no --backend given and the project has no default target; pass --backend <name>",
+    )?;
+    package
+        .backend_for(&target, None)
+        .with_context(|| format!("the project's target {target} declares no backend"))
 }
 
 /// Start the plugin named by `backend`, found beside `ccpm` or in the store.

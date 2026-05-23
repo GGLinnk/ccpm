@@ -86,6 +86,10 @@ pub struct RemoveArgs {
 pub struct SearchArgs {
     /// The substring to search package names for.
     pub query: String,
+    /// The backend plugin to query; defaults to the enclosing project's
+    /// default target's backend.
+    #[arg(long, env = "CCPM_BACKEND")]
+    pub backend: Option<String>,
 }
 
 /// Arguments for the `publish` subcommand.
@@ -109,17 +113,21 @@ pub struct ToolchainArgs {
     /// The toolchain operation to run.
     #[command(subcommand)]
     pub command: ToolchainCommand,
+    /// The backend plugin that provides the toolchain; defaults to the
+    /// enclosing project's default target's backend.
+    #[arg(long, env = "CCPM_BACKEND")]
+    pub backend: Option<String>,
 }
 
 /// The `toolchain` operations.
 #[derive(Subcommand)]
 pub enum ToolchainCommand {
-    /// Report whether a devkitPro toolchain is installed.
+    /// Report whether the backend's toolchain is installed.
     Status,
-    /// Install a console's toolchain via dkp-pacman.
+    /// Install a console's toolchain through the backend plugin.
     Install {
         /// The target console whose toolchain to install.
-        #[arg(long, default_value = "switch")]
+        #[arg(long, env = "CCPM_TARGET", default_value = "switch")]
         target: String,
     },
 }
@@ -160,6 +168,12 @@ pub struct BuildArgs {
     /// Build with the release profile.
     #[arg(long)]
     pub release: bool,
+    /// The target to build; defaults to the manifest's default target.
+    #[arg(long, env = "CCPM_TARGET")]
+    pub target: Option<String>,
+    /// The backend to build with; defaults to the target's first candidate.
+    #[arg(long, env = "CCPM_BACKEND")]
+    pub backend: Option<String>,
 }
 
 /// Arguments for the `run` subcommand.
@@ -169,8 +183,14 @@ pub struct RunArgs {
     #[arg(long)]
     pub release: bool,
     /// The Switch host address to deploy to.
-    #[arg(long)]
+    #[arg(long, env = "CCPM_HOST")]
     pub host: Option<String>,
+    /// The target to build; defaults to the manifest's default target.
+    #[arg(long, env = "CCPM_TARGET")]
+    pub target: Option<String>,
+    /// The backend to build with; defaults to the target's first candidate.
+    #[arg(long, env = "CCPM_BACKEND")]
+    pub backend: Option<String>,
 }
 
 #[cfg(test)]

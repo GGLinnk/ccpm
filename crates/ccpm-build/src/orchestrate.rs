@@ -98,7 +98,11 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         flags::arch_and_profile_flags(request.profile, &profile_config, request.toolchain);
     let cxx_flags = flags::cxx_only_flags(&package.build);
     let c_flags = flags::c_only_flags(&package.build);
-    let defines = flags::all_defines(&package.build, request.toolchain);
+    let mut defines = flags::all_defines(&package.build, request.toolchain);
+    defines.extend(flags::target_backend_defines(
+        &request.toolchain.target(),
+        &request.backends.build().kind(),
+    ));
 
     // A compile-flag change forces every unit to be rebuilt.
     let language_flags: Vec<String> = cxx_flags.iter().chain(c_flags.iter()).cloned().collect();

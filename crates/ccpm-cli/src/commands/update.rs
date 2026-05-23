@@ -7,7 +7,7 @@ use crate::context::ProjectEnv;
 /// Re-resolve the dependency graph and rewrite `ccpm.lock`.
 pub fn run() -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd)?;
+    let env = ProjectEnv::load(&cwd, None, None)?;
     let target = env
         .plugin
         .toolchain()

@@ -1,7 +1,6 @@
 //! The `ccpm.toml` manifest schema.
 
 mod assets;
-mod backend_config;
 mod build_config;
 mod dependency;
 mod kind;
@@ -15,7 +14,6 @@ mod workspace;
 mod workspace_package;
 
 pub use assets::Assets;
-pub use backend_config::BackendConfig;
 pub use build_config::BuildConfig;
 pub use dependency::Dependency;
 pub use kind::PackageKind;
@@ -24,7 +22,7 @@ pub use merge_mode::MergeMode;
 pub use nacp::Nacp;
 pub use package::Package;
 pub use profile_config::ProfileConfig;
-pub use targets::{TargetConfig, Targets};
+pub use targets::{BackendOptions, BackendSelector, TargetConfig, TargetSpec, Targets};
 pub use workspace::Workspace;
 pub use workspace_package::WorkspacePackage;
 
@@ -40,9 +38,9 @@ use crate::{toml_io, validate};
 /// A parsed `ccpm.toml` manifest.
 ///
 /// A manifest may describe a package (`[package]`, optionally with `[lib]`),
-/// a workspace root (`[workspace]`), or both. The `[dependencies]`,
-/// `[features]`, `[profile.*]`, and `[backend]` tables apply to whichever is
-/// present.
+/// a workspace root (`[workspace]`), or both. The `[targets]`,
+/// `[dependencies]`, `[features]`, and `[profile.*]` tables apply to
+/// whichever is present.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Manifest {
@@ -55,6 +53,10 @@ pub struct Manifest {
     /// The `[workspace]` table, present on workspace-root manifests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<Workspace>,
+    /// The `[targets]` table: each platform the project builds for and the
+    /// backend that builds it.
+    #[serde(default, skip_serializing_if = "Targets::is_empty")]
+    pub targets: Targets,
     /// The `[dependencies]` table, keyed by dependency name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, Dependency>,
@@ -64,9 +66,6 @@ pub struct Manifest {
     /// The `[profile.*]` tables, keyed by profile.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub profile: BTreeMap<Profile, ProfileConfig>,
-    /// The `[backend]` table.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backend: Option<BackendConfig>,
 }
 
 impl Manifest {

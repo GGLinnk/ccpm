@@ -11,7 +11,8 @@ pub use edit::{add_dependency, remove_dependency};
 pub use error::{Error, Result};
 pub use lockfile::{LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile};
 pub use manifest::{
-    Assets, BackendConfig, BuildConfig, Dependency, Library, Manifest, MergeMode, Nacp, Package,
-    PackageKind, ProfileConfig, TargetConfig, Targets, Workspace, WorkspacePackage,
+    Assets, BackendOptions, BackendSelector, BuildConfig, Dependency, Library, Manifest, MergeMode,
+    Nacp, Package, PackageKind, ProfileConfig, TargetConfig, TargetSpec, Targets, Workspace,
+    WorkspacePackage,
 };
 pub use validate::{ValidationError, validate};

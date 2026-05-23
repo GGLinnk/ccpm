@@ -1,11 +1,14 @@
 //! Shared project scaffolding for the `new` and `init` subcommands.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use ccpm_core::{Language, Version};
-use ccpm_manifest::{Assets, BuildConfig, Manifest, Package, PackageKind, Targets};
+use ccpm_core::{BackendKind, Language, Target, Version};
+use ccpm_manifest::{
+    Assets, BackendSelector, BuildConfig, Manifest, Package, PackageKind, TargetSpec, Targets,
+};
 
 /// A minimal Switch application source file.
 const SOURCE_STUB: &str = "\
@@ -54,7 +57,6 @@ fn default_manifest(name: &str) -> Result<Manifest> {
         language: Language::Cpp,
         kind: PackageKind::App,
         description: None,
-        targets: Targets::default(),
         nacp: None,
         assets: Assets::default(),
         build: BuildConfig {
@@ -63,8 +65,18 @@ fn default_manifest(name: &str) -> Result<Manifest> {
             ..BuildConfig::default()
         },
     };
+    // A fresh project targets the Switch through devkitPro explicitly; nothing
+    // is built until [targets] names a platform and its backend.
+    let switch = Target::new("switch").context("constructing the default target")?;
+    let dkpm = BackendKind::new("dkpm").context("constructing the default backend")?;
+    let mut targets = BTreeMap::new();
+    targets.insert(
+        switch,
+        TargetSpec::Backends(vec![BackendSelector::Name(dkpm)]),
+    );
     Ok(Manifest {
         package: Some(package),
+        targets: Targets(targets),
         ..Manifest::default()
     })
 }
@@ -82,6 +94,15 @@ mod tests {
         write_manifest(temp.path(), "demoapp").unwrap();
 
         let manifest = Manifest::from_path(temp.path().join("ccpm.toml")).unwrap();
+        // The generated manifest names its target and backend explicitly, so a
+        // fresh project opts into Switch/devkitPro rather than inheriting a
+        // hidden default.
+        let switch = Target::new("switch").unwrap();
+        assert_eq!(manifest.targets.default_target(), Some(&switch));
+        assert_eq!(
+            manifest.targets.get(&switch).unwrap().select_backend(None),
+            Some(&BackendKind::new("dkpm").unwrap()),
+        );
         let package = manifest.package.expect("manifest has a package");
         assert_eq!(package.name, "demoapp");
         assert_eq!(package.kind, PackageKind::App);

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use ccpm_core::{BackendKind, Profile};
+use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_workspace::LoadedPackage;
 use tempfile::TempDir;
 
@@ -19,8 +19,8 @@ const WORKSPACE_ROOT: &str = r#"
 [workspace]
 members = ["app"]
 
-[workspace.backend]
-default = "rust"
+[workspace.targets]
+linux = ["llvm"]
 
 [profile.release]
 strip = true
@@ -37,15 +37,15 @@ kind = "app"
 opt-level = 3
 "#;
 
-const MEMBER_APP_WITH_BACKEND: &str = r#"
+const MEMBER_APP_WITH_TARGETS: &str = r#"
 [package]
 name = "app"
 version = "0.1.0"
 language = "cpp"
 kind = "app"
 
-[backend]
-default = "native"
+[targets]
+linux = ["gcc"]
 "#;
 
 fn write_manifest(dir: &Path, contents: &str) {
@@ -64,10 +64,9 @@ fn discovers_a_standalone_package() {
         "screentest101",
     );
     assert!(loaded.workspace().is_none());
-    // No manifest declares a backend, so none is configured; the effective
-    // backend falls back to the built-in default.
-    assert_eq!(loaded.configured_backend(), None);
-    assert_eq!(loaded.effective_backend(), BackendKind::native());
+    // No `[targets]`, so there is nothing to build until one is declared.
+    assert!(loaded.targets().is_empty());
+    assert_eq!(loaded.default_target(), None);
 }
 
 #[test]
@@ -94,9 +93,13 @@ fn discovers_a_workspace_member_and_merges_settings() {
         vec![app_dir.join("ccpm.toml")],
     );
 
-    // No member `[backend]`, so the workspace `[workspace.backend]` applies.
-    assert_eq!(loaded.configured_backend(), Some(BackendKind::rust()));
-    assert_eq!(loaded.effective_backend(), BackendKind::rust());
+    // No member `[targets]`, so the workspace `[workspace.targets]` applies.
+    let linux = Target::new("linux").unwrap();
+    assert_eq!(loaded.default_target(), Some(&linux));
+    assert_eq!(
+        loaded.backend_for(&linux, None),
+        Some(BackendKind::new("llvm").unwrap()),
+    );
 
     // The release profile takes opt-level from the member and strip from the
     // workspace; debug is set by neither.
@@ -107,14 +110,18 @@ fn discovers_a_workspace_member_and_merges_settings() {
 }
 
 #[test]
-fn member_backend_overrides_the_workspace() {
+fn member_targets_override_the_workspace() {
     let temp = TempDir::new().unwrap();
     write_manifest(temp.path(), WORKSPACE_ROOT);
     let app_dir = temp.path().join("app");
     fs::create_dir(&app_dir).unwrap();
-    write_manifest(&app_dir, MEMBER_APP_WITH_BACKEND);
+    write_manifest(&app_dir, MEMBER_APP_WITH_TARGETS);
 
     let loaded = LoadedPackage::discover(&app_dir).expect("member discovered");
-    assert_eq!(loaded.configured_backend(), Some(BackendKind::native()));
-    assert_eq!(loaded.effective_backend(), BackendKind::native());
+    // The member declares its own `[targets]`, shadowing the workspace's.
+    let linux = Target::new("linux").unwrap();
+    assert_eq!(
+        loaded.backend_for(&linux, None),
+        Some(BackendKind::new("gcc").unwrap()),
+    );
 }

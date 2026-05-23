@@ -10,7 +10,7 @@ use crate::context::ProjectEnv;
 /// Print the resolved dependency tree of the current project.
 pub fn run() -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd)?;
+    let env = ProjectEnv::load(&cwd, None, None)?;
     let manifest = env.package.manifest();
 
     let target = env

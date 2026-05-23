@@ -7,7 +7,6 @@ use crate::manifest::assets::Assets;
 use crate::manifest::build_config::BuildConfig;
 use crate::manifest::kind::PackageKind;
 use crate::manifest::nacp::Nacp;
-use crate::manifest::targets::Targets;
 
 /// The `[package]` table: identity and build inputs of one package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,9 +26,6 @@ pub struct Package {
     /// Free-form package description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Target platforms the package builds for.
-    #[serde(default)]
-    pub targets: Targets,
     /// Switch application metadata; relevant to application packages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nacp: Option<Nacp>,

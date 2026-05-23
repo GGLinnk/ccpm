@@ -10,7 +10,7 @@ use crate::context::{self, ProjectEnv};
 /// Build the application and deploy it to a Switch.
 pub fn run(args: &RunArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd)?;
+    let env = ProjectEnv::load(&cwd, args.target.as_deref(), args.backend.as_deref())?;
 
     let profile = if args.release {
         Profile::Release
