@@ -4,6 +4,7 @@
 //! its sparse package index, resolves package versions, and publishes new
 //! ones.
 
+mod archive;
 mod client;
 mod error;
 mod http;

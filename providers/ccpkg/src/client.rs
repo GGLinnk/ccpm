@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::archive;
 use crate::error::{Error, Result};
 use crate::http::HttpFetcher;
 use crate::index::{IndexRecord, parse_index_file};
@@ -40,6 +41,24 @@ impl CcpkgClient {
             }
             None => Ok(Vec::new()),
         }
+    }
+
+    /// Download a package version's archive, verifying it against the
+    /// `expected` SHA-256 checksum the index recorded.
+    ///
+    /// Errors if the registry has no such archive, or if the bytes do not
+    /// hash to `expected`.
+    pub fn download_archive(&self, name: &str, version: &str, expected: &str) -> Result<Vec<u8>> {
+        let url = self.registry.archive_url(name, version);
+        let bytes = self
+            .fetcher
+            .get_optional(&url)?
+            .ok_or_else(|| Error::ArchiveNotFound {
+                name: name.to_owned(),
+                version: version.to_owned(),
+            })?;
+        archive::verify_sha256(&bytes, expected, name, version)?;
+        Ok(bytes)
     }
 
     /// Publish a package version to the registry, authenticated by `token`.

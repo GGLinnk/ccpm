@@ -61,6 +61,28 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync + 'static>,
     },
+
+    /// The registry has no archive for a package version.
+    #[error("the registry has no archive for {name} {version}")]
+    ArchiveNotFound {
+        /// The package whose archive is missing.
+        name: String,
+        /// The version whose archive is missing.
+        version: String,
+    },
+
+    /// A downloaded archive did not hash to the checksum the index recorded.
+    #[error("{package} {version} failed verification: expected {expected}, computed {computed}")]
+    ChecksumMismatch {
+        /// The package that failed verification.
+        package: String,
+        /// The version that failed verification.
+        version: String,
+        /// The checksum the index recorded.
+        expected: String,
+        /// The checksum the download actually hashed to.
+        computed: String,
+    },
 }
 
 /// Result alias for fallible ccpkg-client operations.

@@ -31,6 +31,11 @@ impl CcpkgRegistry {
         format!("{}/index/{}", self.root, index_path(name))
     }
 
+    /// The URL of a package version's archive.
+    pub fn archive_url(&self, name: &str, version: &str) -> String {
+        format!("{}/archives/{name}/{name}-{version}.tar.zst", self.root)
+    }
+
     /// The URL of the publish endpoint.
     pub fn publish_url(&self) -> String {
         format!("{}/api/v1/publish", self.root)
@@ -51,6 +56,10 @@ mod tests {
         assert_eq!(
             registry.publish_url(),
             "https://registry.ccpkg.org/api/v1/publish",
+        );
+        assert_eq!(
+            registry.archive_url("switch-glm", "1.0.0"),
+            "https://registry.ccpkg.org/archives/switch-glm/switch-glm-1.0.0.tar.zst",
         );
     }
 
