@@ -27,10 +27,10 @@ pub struct LockedPackage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum LockedSource {
-    /// A devkitPro portlib.
-    Portlib {
-        /// The portlib package name.
-        portlib: String,
+    /// A package resolved through a provider/registry.
+    Registry {
+        /// The full package name as resolved from the registry.
+        registry: String,
     },
     /// A git repository pinned to an exact revision.
     Git {

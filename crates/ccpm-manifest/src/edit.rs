@@ -13,7 +13,7 @@ const DEPENDENCIES: &str = "dependencies";
 pub fn add_dependency(manifest_text: &str, name: &str, dependency: &Dependency) -> Result<String> {
     let mut document = parse(manifest_text)?;
     let table = document[DEPENDENCIES].or_insert(toml_edit::table());
-    table[name] = value(inline_table(dependency));
+    table[name] = dependency_item(dependency);
     Ok(document.to_string())
 }
 
@@ -38,34 +38,35 @@ fn parse(manifest_text: &str) -> Result<DocumentMut> {
         .map_err(|source| Error::Edit { source })
 }
 
-/// Render a dependency as a TOML inline table.
-fn inline_table(dependency: &Dependency) -> InlineTable {
+/// Render a dependency as a TOML value: a bare version string for the
+/// shorthand form, an inline table otherwise.
+fn dependency_item(dependency: &Dependency) -> Item {
+    if let Dependency::Version(requirement) = dependency {
+        return value(requirement.as_str());
+    }
+
     let mut table = InlineTable::new();
     match dependency {
-        Dependency::Portlib {
-            portlib,
-            version,
-            links,
-        } => {
-            table.insert("portlib", Value::from(portlib.as_str()));
-            if let Some(version) = version {
+        Dependency::Version(_) => unreachable!("handled above"),
+        Dependency::Registry(registry) => {
+            if let Some(version) = &registry.version {
                 table.insert("version", Value::from(version.as_str()));
             }
-            insert_links(&mut table, links.as_deref());
+            insert_links(&mut table, registry.links.as_deref());
         }
-        Dependency::Git { git, rev, links } => {
-            table.insert("git", Value::from(git.as_str()));
-            if let Some(rev) = rev {
+        Dependency::Git(git) => {
+            table.insert("git", Value::from(git.git.as_str()));
+            if let Some(rev) = &git.rev {
                 table.insert("rev", Value::from(rev.as_str()));
             }
-            insert_links(&mut table, links.as_deref());
+            insert_links(&mut table, git.links.as_deref());
         }
-        Dependency::Path { path, links } => {
-            table.insert("path", Value::from(path.display().to_string()));
-            insert_links(&mut table, links.as_deref());
+        Dependency::Path(path) => {
+            table.insert("path", Value::from(path.path.display().to_string()));
+            insert_links(&mut table, path.links.as_deref());
         }
     }
-    table
+    value(table)
 }
 
 /// Insert the optional `links` key into a dependency inline table.
@@ -81,6 +82,8 @@ mod tests {
 
     use super::*;
 
+    use crate::manifest::{GitDependency, RegistryDependency};
+
     const MANIFEST: &str = "[package]\n\
         name = \"x\"\n\
         version = \"0.1.0\"\n\
@@ -89,25 +92,44 @@ mod tests {
         \n\
         # keep this comment\n\
         [dependencies]\n\
-        existing = { portlib = \"existing\" }\n";
+        existing = { links = \"existing\" }\n";
 
     #[test]
-    fn adds_a_portlib_dependency_and_preserves_comments() {
+    fn adds_a_registry_dependency_and_preserves_comments() {
         let edited = add_dependency(
             MANIFEST,
-            "deko3d",
-            &Dependency::Portlib {
-                portlib: "deko3d".to_owned(),
+            "switch-deko3d",
+            &Dependency::Registry(RegistryDependency {
                 version: None,
-                links: None,
-            },
+                links: Some("deko3d".to_owned()),
+            }),
         )
         .unwrap();
 
         assert!(edited.contains("# keep this comment"));
         let manifest = Manifest::from_toml_str(&edited).unwrap();
-        assert!(manifest.dependencies.contains_key("deko3d"));
+        assert_eq!(
+            manifest.dependencies.get("switch-deko3d").unwrap().links(),
+            Some("deko3d"),
+        );
         assert!(manifest.dependencies.contains_key("existing"));
+    }
+
+    #[test]
+    fn adds_a_version_shorthand_as_a_bare_string() {
+        let edited = add_dependency(
+            MANIFEST,
+            "switch-glm",
+            &Dependency::Version(">=0.9".to_owned()),
+        )
+        .unwrap();
+
+        assert!(edited.contains("switch-glm = \">=0.9\""));
+        let manifest = Manifest::from_toml_str(&edited).unwrap();
+        assert_eq!(
+            manifest.dependencies.get("switch-glm"),
+            Some(&Dependency::Version(">=0.9".to_owned())),
+        );
     }
 
     #[test]
@@ -115,18 +137,18 @@ mod tests {
         let edited = add_dependency(
             MANIFEST,
             "nxdisplaylib",
-            &Dependency::Git {
+            &Dependency::Git(GitDependency {
                 git: "https://example.invalid/lib.git".to_owned(),
                 rev: Some("main".to_owned()),
                 links: None,
-            },
+            }),
         )
         .unwrap();
 
         let manifest = Manifest::from_toml_str(&edited).unwrap();
         assert!(matches!(
             manifest.dependencies.get("nxdisplaylib"),
-            Some(Dependency::Git { rev: Some(rev), .. }) if rev == "main",
+            Some(Dependency::Git(GitDependency { rev: Some(rev), .. })) if rev == "main",
         ));
     }
 

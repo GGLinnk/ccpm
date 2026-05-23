@@ -1,6 +1,8 @@
 //! Manifest schema validation.
 
-use crate::manifest::{Manifest, PackageKind, Targets};
+use std::collections::BTreeMap;
+
+use crate::manifest::{Dependency, Manifest, PackageKind, Targets};
 
 /// A manifest schema violation.
 #[derive(Debug, thiserror::Error)]
@@ -104,17 +106,25 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
         }
     }
 
-    for name in manifest.dependencies.keys() {
-        if name.trim().is_empty() {
-            return Err(ValidationError::EmptyDependencyName);
-        }
-    }
+    check_dependency_names(&manifest.dependencies)?;
 
     validate_targets(&manifest.targets)?;
     if let Some(workspace) = &manifest.workspace {
         validate_targets(&workspace.targets)?;
     }
 
+    Ok(())
+}
+
+/// Reject any empty dependency name in a `[dependencies]` table.
+fn check_dependency_names(
+    dependencies: &BTreeMap<String, Dependency>,
+) -> Result<(), ValidationError> {
+    for name in dependencies.keys() {
+        if name.trim().is_empty() {
+            return Err(ValidationError::EmptyDependencyName);
+        }
+    }
     Ok(())
 }
 
@@ -127,6 +137,9 @@ fn validate_targets(targets: &Targets) -> Result<(), ValidationError> {
             return Err(ValidationError::TargetWithoutBackend {
                 target: target.to_string(),
             });
+        }
+        if let Some(overlay) = spec.dependencies() {
+            check_dependency_names(overlay)?;
         }
         if spec.is_default() {
             defaults += 1;

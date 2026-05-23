@@ -81,10 +81,10 @@ fn define_token(value: &str) -> String {
         .collect()
 }
 
-/// Linked libraries: the portlib link names followed by the toolchain's
+/// Linked libraries: the dependency link names followed by the toolchain's
 /// default libraries.
-pub(crate) fn link_libraries(portlib_links: &[String], toolchain: &dyn Toolchain) -> Vec<String> {
-    let mut libraries = portlib_links.to_vec();
+pub(crate) fn link_libraries(library_links: &[String], toolchain: &dyn Toolchain) -> Vec<String> {
+    let mut libraries = library_links.to_vec();
     libraries.extend(toolchain.default_libraries());
     libraries
 }

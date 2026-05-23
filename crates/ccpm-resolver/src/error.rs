@@ -6,14 +6,10 @@ use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// A portlib dependency has no matching package in the sync database.
-    #[error(
-        "portlib dependency {dependency:?} resolves to {package:?}, which is not in the sync database"
-    )]
-    PortlibNotFound {
-        /// The portlib name as written in the manifest.
-        dependency: String,
-        /// The target-prefixed package name that was looked up.
+    /// A registry dependency names a package the backend cannot find.
+    #[error("package {package:?} was not found by the package backend")]
+    PackageNotFound {
+        /// The full package name that was looked up.
         package: String,
     },
 
@@ -43,22 +39,21 @@ pub enum Error {
         source: ccpm_core::Error,
     },
 
-    /// A portlib's required version is not the one the repository offers.
+    /// A dependency's required version is not the one the source offers.
     ///
-    /// devkitPro's pacman repository keeps only the current version of a
-    /// package and prunes older files, so a requirement the current version
-    /// fails cannot be satisfied.
+    /// The package backend reports a single available version; a source that
+    /// retains only the current version cannot satisfy a requirement that
+    /// version fails.
     #[error(
-        "{dependency} {requirement} cannot be installed: \
-         devkitPro's pacman repository offers only {available} and does not \
-         archive older versions"
+        "{dependency} {requirement} cannot be satisfied: \
+         the package source offers only {available}"
     )]
     VersionUnavailable {
-        /// The portlib name as written in the manifest.
+        /// The full package name.
         dependency: String,
         /// The version requirement the manifest declared.
         requirement: String,
-        /// The version the repository currently offers.
+        /// The version the source currently offers.
         available: String,
     },
 

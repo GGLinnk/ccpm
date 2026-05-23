@@ -1,5 +1,6 @@
 //! The build orchestrator.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -7,7 +8,7 @@ use ccpm_backend::{
     AppMetadata, BackendSet, BuildBackend, CompileLanguage, CompileUnit, LinkSpec, PackageRequest,
 };
 use ccpm_core::Profile;
-use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Manifest, Package, PackageKind};
+use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind};
 use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
 use rayon::prelude::*;
@@ -58,25 +59,26 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
 
     // Resolve dependencies and write the lockfile.
     let build_target = request.toolchain.target();
+    let target_dependencies = manifest.dependencies_for(&build_target);
     let lockfile =
         ccpm_resolver::resolve(manifest, app_dir, &build_target, request.backends.package())?;
     lockfile.write_to_path(app_dir.join("ccpm.lock"))?;
 
-    // Verify every required portlib is installed.
-    let portlib_packages: Vec<String> = lockfile
+    // Verify every required registry package is installed.
+    let registry_packages: Vec<String> = lockfile
         .packages
         .iter()
-        .filter(|locked| matches!(locked.source, LockedSource::Portlib { .. }))
+        .filter(|locked| matches!(locked.source, LockedSource::Registry { .. }))
         .map(|locked| locked.name.clone())
         .collect();
     request
         .backends
         .package()
-        .ensure_installed(&portlib_packages)?;
+        .ensure_installed(&registry_packages)?;
 
     // Discover sources, including source-merged libraries.
     let mut source_files = sources::discover_app_sources(&package.build, app_dir)?;
-    let merged = sources::merged_libraries(manifest, app_dir)?;
+    let merged = sources::merged_libraries(manifest, app_dir, &build_target)?;
     source_files.extend(merged.sources);
 
     let layout = BuildLayout::new(app_dir, &build_target, request.profile);
@@ -175,7 +177,10 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         let spec = LinkSpec {
             output: elf.clone(),
             library_dirs: request.toolchain.system_library_dirs(),
-            libraries: flags::link_libraries(&portlib_link_names(manifest), request.toolchain),
+            libraries: flags::link_libraries(
+                &registry_link_names(&target_dependencies),
+                request.toolchain,
+            ),
             flags: link_flags,
             link_with_cxx: units
                 .iter()
@@ -254,17 +259,16 @@ fn compose_metadata(package: &Package) -> AppMetadata {
     }
 }
 
-/// The linker library names contributed by direct portlib dependencies.
-fn portlib_link_names(manifest: &Manifest) -> Vec<String> {
-    manifest
-        .dependencies
-        .values()
-        .filter_map(|dependency| match dependency {
-            Dependency::Portlib { portlib, links, .. } => {
-                Some(links.clone().unwrap_or_else(|| portlib.clone()))
-            }
-            _ => None,
-        })
+/// The linker library names contributed by direct registry dependencies.
+///
+/// Each uses its explicit `links` name when declared, falling back to the full
+/// package name. A package whose name differs from its library (devkitPro's
+/// `switch-deko3d` links as `-ldeko3d`) must declare `links`.
+fn registry_link_names(dependencies: &BTreeMap<String, Dependency>) -> Vec<String> {
+    dependencies
+        .iter()
+        .filter(|(_, dependency)| dependency.is_registry())
+        .map(|(name, dependency)| dependency.links().unwrap_or(name).to_owned())
         .collect()
 }
 
@@ -476,7 +480,7 @@ includes = ["include"]
 title = "Demo"
 
 [dependencies]
-deko3d = { portlib = "deko3d" }
+switch-deko3d = { links = "deko3d" }
 displaylib = { path = "displaylib" }
 "#;
 

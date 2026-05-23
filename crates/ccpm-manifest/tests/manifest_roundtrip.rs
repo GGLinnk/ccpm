@@ -34,8 +34,9 @@ defines = ["__SWITCH__"]
 cxxflags = ["-fno-rtti", "-fno-exceptions"]
 
 [dependencies]
-deko3d = { portlib = "deko3d" }
-json-c = { portlib = "libjson-c", links = "json-c" }
+switch-deko3d = { links = "deko3d" }
+switch-libjson-c = { links = "json-c" }
+switch-glm = ">=0.9"
 nxdisplaylib = { git = "https://github.com/GGLinnk/nxdisplaylib.git", rev = "main" }
 
 [features]
@@ -79,11 +80,18 @@ fn parses_the_app_manifest_fields() {
     );
     assert_eq!(package.build.cxx_std, Some(LanguageStandard::GnuCpp17));
 
-    let json_c = manifest.dependencies.get("json-c").expect("json-c dep");
+    let json_c = manifest
+        .dependencies
+        .get("switch-libjson-c")
+        .expect("switch-libjson-c dep");
     assert_eq!(json_c.links(), Some("json-c"));
+    assert_eq!(
+        manifest.dependencies.get("switch-glm"),
+        Some(&Dependency::Version(">=0.9".to_owned())),
+    );
     assert!(matches!(
         manifest.dependencies.get("nxdisplaylib"),
-        Some(Dependency::Git { .. }),
+        Some(Dependency::Git(_)),
     ));
 
     let switch = Target::new("switch").unwrap();
@@ -140,8 +148,8 @@ fn lockfile_survives_a_serialize_round_trip() {
                 version: "0.5.0-1".to_owned(),
                 checksum: Some("0".repeat(64)),
                 dependencies: Vec::new(),
-                source: LockedSource::Portlib {
-                    portlib: "deko3d".to_owned(),
+                source: LockedSource::Registry {
+                    registry: "switch-deko3d".to_owned(),
                 },
             },
             LockedPackage {

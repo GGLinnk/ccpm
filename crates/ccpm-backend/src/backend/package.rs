@@ -18,7 +18,7 @@ pub struct PackageMeta {
     pub depends: Vec<String>,
 }
 
-/// Resolving, querying, and installing toolchain and portlib packages.
+/// Resolving, querying, and installing toolchain and library packages.
 pub trait PackageBackend: Send + Sync {
     /// Which backend provides this capability.
     fn kind(&self) -> BackendKind;

@@ -13,7 +13,9 @@ use crate::error::{Error, Result};
 
 /// Resolve a manifest's dependency graph into a lockfile.
 ///
-/// Portlib dependencies are prefixed with the target identifier and verified
+/// The effective dependencies are the global `[dependencies]` table overlaid
+/// with the build target's `[targets.<target>.dependencies]` entries. Registry
+/// dependencies are resolved by their full package name verbatim and verified
 /// against `package_backend`, walking their transitive dependencies. Path
 /// dependencies are read recursively from disk. Git dependencies are locked
 /// without transitive resolution; they are recorded so `ccpm.lock` and
@@ -31,7 +33,7 @@ pub fn resolve(
         resolved: BTreeMap::new(),
         visiting: BTreeSet::new(),
     };
-    walker.resolve_dependencies(&root_manifest.dependencies, root_dir)?;
+    walker.resolve_manifest_dependencies(root_manifest, root_dir)?;
     let packages: Vec<LockedPackage> = walker.resolved.into_values().collect();
     tracing::info!(packages = packages.len(), "resolved dependency graph");
     Ok(Lockfile {
@@ -49,6 +51,17 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
+    /// Resolve a manifest's effective dependencies for the build target: its
+    /// global `[dependencies]` overlaid with the target's overlay.
+    fn resolve_manifest_dependencies(
+        &mut self,
+        manifest: &Manifest,
+        manifest_dir: &Path,
+    ) -> Result<Vec<String>> {
+        let dependencies = manifest.dependencies_for(self.target);
+        self.resolve_dependencies(&dependencies, manifest_dir)
+    }
+
     /// Resolve every entry of a `[dependencies]` table, returning the sorted
     /// names of the direct dependencies.
     fn resolve_dependencies(
@@ -59,13 +72,15 @@ impl Walker<'_> {
         let mut names = Vec::new();
         for (key, dependency) in dependencies {
             let name = match dependency {
-                Dependency::Portlib {
-                    portlib, version, ..
-                } => self.resolve_portlib(portlib, version.as_deref())?,
-                Dependency::Path { path, .. } => {
-                    self.resolve_path(key, &manifest_dir.join(path), path.display().to_string())?
+                Dependency::Version(_) | Dependency::Registry(_) => {
+                    self.resolve_registry(key, dependency.version())?
                 }
-                Dependency::Git { git, rev, .. } => self.resolve_git(key, git, rev.as_deref()),
+                Dependency::Path(path) => self.resolve_path(
+                    key,
+                    &manifest_dir.join(&path.path),
+                    path.path.display().to_string(),
+                )?,
+                Dependency::Git(git) => self.resolve_git(key, &git.git, git.rev.as_deref()),
             };
             names.push(name);
         }
@@ -74,22 +89,13 @@ impl Walker<'_> {
         Ok(names)
     }
 
-    /// Resolve a portlib dependency, prefixing it for the target platform.
+    /// Resolve a registry dependency by its full package name, verbatim.
     ///
+    /// The dependency key is the full real package name; it is looked up
+    /// directly against the package backend with no prefixing or truncation.
     /// `requirement` is the version requirement the manifest declared, when
     /// any; transitive dependencies carry none.
-    fn resolve_portlib(&mut self, portlib: &str, requirement: Option<&str>) -> Result<String> {
-        let package = format!("{}-{}", self.target.as_str(), portlib);
-        self.resolve_portlib_package(&package, portlib, requirement)
-    }
-
-    /// Resolve a portlib by its already-prefixed package name.
-    fn resolve_portlib_package(
-        &mut self,
-        package: &str,
-        label: &str,
-        requirement: Option<&str>,
-    ) -> Result<String> {
+    fn resolve_registry(&mut self, package: &str, requirement: Option<&str>) -> Result<String> {
         if self.resolved.contains_key(package) {
             return Ok(package.to_owned());
         }
@@ -102,27 +108,26 @@ impl Walker<'_> {
         let meta = self
             .package_backend
             .resolved_meta(package)?
-            .ok_or_else(|| Error::PortlibNotFound {
-                dependency: label.to_owned(),
+            .ok_or_else(|| Error::PackageNotFound {
                 package: package.to_owned(),
             })?;
         let version = meta.version;
         let checksum = meta.checksum;
         let transitive = meta.depends;
 
-        // Verify the declared version requirement against what the repository
-        // currently offers. devkitPro's pacman repository keeps only the
-        // current version, so an unmet requirement cannot be satisfied.
+        // The package backend reports a single available version. Verify the
+        // declared requirement against it; sources that retain only the
+        // current version cannot satisfy a requirement it fails.
         if let Some(requirement) = requirement {
             let parsed = PacmanVersionReq::parse(requirement).map_err(|source| {
                 Error::InvalidVersionRequirement {
-                    dependency: label.to_owned(),
+                    dependency: package.to_owned(),
                     source,
                 }
             })?;
             if !parsed.matches(&PacmanVersion::new(version.as_str())) {
                 return Err(Error::VersionUnavailable {
-                    dependency: label.to_owned(),
+                    dependency: package.to_owned(),
                     requirement: requirement.to_owned(),
                     available: version,
                 });
@@ -132,7 +137,7 @@ impl Walker<'_> {
         self.visiting.insert(package.to_owned());
         let mut dependencies = Vec::new();
         for dependency in &transitive {
-            dependencies.push(self.resolve_portlib_package(dependency, dependency, None)?);
+            dependencies.push(self.resolve_registry(dependency, None)?);
         }
         self.visiting.remove(package);
         dependencies.sort();
@@ -142,7 +147,7 @@ impl Walker<'_> {
             package,
             version = %version,
             dependencies = dependencies.len(),
-            "resolved portlib",
+            "resolved registry package",
         );
         self.resolved.insert(
             package.to_owned(),
@@ -151,8 +156,8 @@ impl Walker<'_> {
                 version,
                 checksum,
                 dependencies,
-                source: LockedSource::Portlib {
-                    portlib: package.to_owned(),
+                source: LockedSource::Registry {
+                    registry: package.to_owned(),
                 },
             },
         );
@@ -182,7 +187,7 @@ impl Walker<'_> {
         }
 
         self.visiting.insert(name.clone());
-        let dependencies = self.resolve_dependencies(&manifest.dependencies, dep_dir)?;
+        let dependencies = self.resolve_manifest_dependencies(&manifest, dep_dir)?;
         self.visiting.remove(&name);
 
         tracing::debug!(package = %name, version = %version, "resolved path dependency");
@@ -270,7 +275,7 @@ mod tests {
         }
     }
 
-    fn portlib(name: &str, depends: &[&str]) -> PackageMeta {
+    fn package(name: &str, depends: &[&str]) -> PackageMeta {
         PackageMeta {
             name: name.to_owned(),
             version: "1.0.0-1".to_owned(),
@@ -284,21 +289,22 @@ mod tests {
     }
 
     #[test]
-    fn resolves_portlibs_with_transitive_dependencies() {
-        let portlibs = MockPackageBackend::new([
-            portlib("switch-deko3d", &["switch-glm"]),
-            portlib("switch-glm", &[]),
+    fn resolves_registry_packages_with_transitive_dependencies() {
+        let packages = MockPackageBackend::new([
+            package("switch-deko3d", &["switch-glm"]),
+            package("switch-glm", &[]),
         ]);
+        // The dependency key is the full real package name, resolved verbatim.
         let root = manifest(
             "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
-             [dependencies]\ndeko3d = { portlib = \"deko3d\" }\n",
+             [dependencies]\nswitch-deko3d = { links = \"deko3d\" }\n",
         );
 
         let lockfile = resolve(
             &root,
             Path::new("."),
             &Target::new("switch").unwrap(),
-            &portlibs,
+            &packages,
         )
         .unwrap();
 
@@ -319,65 +325,85 @@ mod tests {
 
     #[test]
     fn a_satisfied_version_requirement_resolves() {
-        let portlibs = MockPackageBackend::new([portlib("switch-glm", &[])]);
+        let packages = MockPackageBackend::new([package("switch-glm", &[])]);
         let root = manifest(
             "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
-             [dependencies]\nglm = { portlib = \"glm\", version = \">=1.0\" }\n",
+             [dependencies]\nswitch-glm = \">=1.0\"\n",
         );
 
         let lockfile = resolve(
             &root,
             Path::new("."),
             &Target::new("switch").unwrap(),
-            &portlibs,
+            &packages,
         )
         .unwrap();
         assert_eq!(lockfile.packages.len(), 1);
     }
 
     #[test]
-    fn an_unsatisfiable_version_requirement_blames_devkitpro() {
-        let portlibs = MockPackageBackend::new([portlib("switch-glm", &[])]);
+    fn an_unsatisfiable_version_requirement_reports_the_only_available_version() {
+        let packages = MockPackageBackend::new([package("switch-glm", &[])]);
         let root = manifest(
             "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
-             [dependencies]\nglm = { portlib = \"glm\", version = \">=2.0\" }\n",
+             [dependencies]\nswitch-glm = \">=2.0\"\n",
         );
 
         let error = resolve(
             &root,
             Path::new("."),
             &Target::new("switch").unwrap(),
-            &portlibs,
+            &packages,
         )
         .unwrap_err();
         assert!(matches!(
             &error,
             Error::VersionUnavailable { dependency, available, .. }
-                if dependency == "glm" && available == "1.0.0-1",
+                if dependency == "switch-glm" && available == "1.0.0-1",
         ));
-        // The message attributes the failure to devkitPro's no-archive policy.
-        assert!(error.to_string().contains("devkitPro"));
+        assert!(error.to_string().contains("offers only"));
     }
 
     #[test]
-    fn reports_a_missing_portlib() {
-        let portlibs = MockPackageBackend::empty();
+    fn reports_a_missing_package() {
+        let packages = MockPackageBackend::empty();
         let root = manifest(
             "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
-             [dependencies]\ndeko3d = { portlib = \"deko3d\" }\n",
+             [dependencies]\nswitch-deko3d = {}\n",
         );
 
         let error = resolve(
             &root,
             Path::new("."),
             &Target::new("switch").unwrap(),
-            &portlibs,
+            &packages,
         )
         .unwrap_err();
         assert!(matches!(
             error,
-            Error::PortlibNotFound { package, .. } if package == "switch-deko3d",
+            Error::PackageNotFound { package } if package == "switch-deko3d",
         ));
+    }
+
+    #[test]
+    fn a_target_overlay_adds_a_dependency() {
+        let packages = MockPackageBackend::new([package("switch-glm", &[])]);
+        // The global table is empty; the switch overlay contributes the dep.
+        let root = manifest(
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [targets.switch]\nbackends = [\"dkpm\"]\n\n\
+             [targets.switch.dependencies]\nswitch-glm = {}\n",
+        );
+
+        let lockfile = resolve(
+            &root,
+            Path::new("."),
+            &Target::new("switch").unwrap(),
+            &packages,
+        )
+        .unwrap();
+        assert_eq!(lockfile.packages.len(), 1);
+        assert_eq!(lockfile.packages[0].name, "switch-glm");
     }
 
     #[test]

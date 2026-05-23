@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use ccpm_core::{BackendKind, Target};
 use serde::{Deserialize, Serialize};
 
+use crate::manifest::dependency::Dependency;
+
 /// `[targets]`: every platform the project builds for, mapped to its spec.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -38,6 +40,10 @@ pub struct TargetConfig {
     /// Whether this target may be built at all.
     #[serde(default = "enabled_default")]
     pub enabled: bool,
+    /// Dependencies that add to or override the global `[dependencies]` table
+    /// when building this target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 /// A backend choice within a target: a bare name, or a table of options.
@@ -117,6 +123,16 @@ impl TargetSpec {
         }
     }
 
+    /// The target's dependency overlay, when declared in the detailed form.
+    ///
+    /// The shorthand backend-list form carries no overlay.
+    pub fn dependencies(&self) -> Option<&BTreeMap<String, Dependency>> {
+        match self {
+            TargetSpec::Backends(_) => None,
+            TargetSpec::Detailed(config) => Some(&config.dependencies),
+        }
+    }
+
     /// The preferred backend: the one named by `override_name` if it is among
     /// the candidates, otherwise the first candidate.
     pub fn select_backend(&self, override_name: Option<&BackendKind>) -> Option<&BackendKind> {
@@ -177,6 +193,26 @@ mod tests {
         assert!(linux.is_default());
         let names: Vec<&str> = linux.backends().iter().map(|b| b.name().as_str()).collect();
         assert_eq!(names, ["gcc", "llvm"]);
+    }
+
+    #[test]
+    fn parses_a_target_dependency_overlay() {
+        let targets = targets(
+            "[targets.switch]\nbackends = [\"dkpm\"]\n\n\
+             [targets.switch.dependencies]\nswitch-glm = \"1.0\"\n",
+        );
+        let switch = targets.get(&Target::new("switch").unwrap()).unwrap();
+        let overlay = switch
+            .dependencies()
+            .expect("detailed form carries an overlay");
+        assert!(overlay.contains_key("switch-glm"));
+    }
+
+    #[test]
+    fn the_shorthand_form_carries_no_overlay() {
+        let targets = targets("[targets]\nswitch = [\"dkpm\"]\n");
+        let switch = targets.get(&Target::new("switch").unwrap()).unwrap();
+        assert!(switch.dependencies().is_none());
     }
 
     #[test]

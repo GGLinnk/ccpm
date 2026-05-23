@@ -71,7 +71,7 @@ fn print_subtree(name: &str, packages: &[LockedPackage], prefix: &str, last: boo
 /// A human-readable label for a locked dependency's source.
 fn source_label(source: &LockedSource) -> &'static str {
     match source {
-        LockedSource::Portlib { .. } => "portlib",
+        LockedSource::Registry { .. } => "registry",
         LockedSource::Git { .. } => "git",
         LockedSource::Path { .. } => "path, source-merged",
     }

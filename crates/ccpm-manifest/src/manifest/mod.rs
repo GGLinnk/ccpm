@@ -15,7 +15,7 @@ mod workspace_package;
 
 pub use assets::Assets;
 pub use build_config::BuildConfig;
-pub use dependency::Dependency;
+pub use dependency::{Dependency, GitDependency, PathDependency, RegistryDependency};
 pub use kind::PackageKind;
 pub use library::Library;
 pub use merge_mode::MergeMode;
@@ -29,7 +29,7 @@ pub use workspace_package::WorkspacePackage;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use ccpm_core::Profile;
+use ccpm_core::{Profile, Target};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
@@ -93,5 +93,50 @@ impl Manifest {
     pub fn validate(&self) -> Result<()> {
         validate::validate(self)?;
         Ok(())
+    }
+
+    /// The effective dependencies for a build target: the global
+    /// `[dependencies]` table overlaid with the target's own
+    /// `[targets.<target>.dependencies]` entries, which add to or override the
+    /// global ones by name.
+    pub fn dependencies_for(&self, target: &Target) -> BTreeMap<String, Dependency> {
+        let mut effective = self.dependencies.clone();
+        if let Some(spec) = self.targets.get(target)
+            && let Some(overlay) = spec.dependencies()
+        {
+            for (name, dependency) in overlay {
+                effective.insert(name.clone(), dependency.clone());
+            }
+        }
+        effective
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_target_overlay_adds_to_and_overrides_the_global_table() {
+        let manifest = Manifest::from_toml_str(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [dependencies]\nswitch-glm = \"1.0\"\n\n\
+             [targets.switch]\nbackends = [\"dkpm\"]\n\n\
+             [targets.switch.dependencies]\n\
+             switch-glm = \"2.0\"\nswitch-deko3d = { links = \"deko3d\" }\n",
+        )
+        .unwrap();
+
+        let switch = Target::new("switch").unwrap();
+        let effective = manifest.dependencies_for(&switch);
+        // The overlay overrides the global requirement and adds a new package.
+        assert_eq!(effective.get("switch-glm").unwrap().version(), Some("2.0"));
+        assert!(effective.contains_key("switch-deko3d"));
+
+        // A target with no overlay sees only the global table.
+        let linux = Target::new("linux").unwrap();
+        let global = manifest.dependencies_for(&linux);
+        assert_eq!(global.get("switch-glm").unwrap().version(), Some("1.0"));
+        assert!(!global.contains_key("switch-deko3d"));
     }
 }

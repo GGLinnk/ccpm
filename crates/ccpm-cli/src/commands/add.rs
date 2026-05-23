@@ -3,12 +3,12 @@
 use std::fs;
 
 use anyhow::{Context, Result};
-use ccpm_manifest::Dependency;
+use ccpm_manifest::{Dependency, RegistryDependency};
 use ccpm_workspace::LoadedPackage;
 
 use crate::cli::AddArgs;
 
-/// Add a portlib dependency to the project manifest.
+/// Add a registry dependency to the project manifest.
 pub fn run(args: &AddArgs) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let package = LoadedPackage::discover(&cwd)
@@ -17,10 +17,14 @@ pub fn run(args: &AddArgs) -> Result<()> {
 
     let text = fs::read_to_string(manifest_path)
         .with_context(|| format!("reading {}", manifest_path.display()))?;
-    let dependency = Dependency::Portlib {
-        portlib: args.name.clone(),
-        version: args.version.clone(),
-        links: args.links.clone(),
+    // A version with no other settings serializes as the bare-string shorthand;
+    // anything else needs the detailed table.
+    let dependency = match (&args.version, &args.links) {
+        (Some(version), None) => Dependency::Version(version.clone()),
+        (version, links) => Dependency::Registry(RegistryDependency {
+            version: version.clone(),
+            links: links.clone(),
+        }),
     };
     let edited = ccpm_manifest::add_dependency(&text, &args.name, &dependency)
         .context("adding the dependency")?;

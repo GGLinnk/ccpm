@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::CompileLanguage;
+use ccpm_core::Target;
 use ccpm_manifest::{BuildConfig, Dependency, Manifest, MergeMode};
 
 use crate::error::{Error, Result};
@@ -81,13 +82,20 @@ pub(crate) fn discover_app_sources(build: &BuildConfig, app_dir: &Path) -> Resul
 
 /// Collect the sources and include directories of every source-merged path
 /// library dependency, transitively.
-pub(crate) fn merged_libraries(manifest: &Manifest, manifest_dir: &Path) -> Result<MergedInputs> {
+///
+/// Dependencies are taken for the build target, so a target's dependency
+/// overlay contributes its source-merged path libraries too.
+pub(crate) fn merged_libraries(
+    manifest: &Manifest,
+    manifest_dir: &Path,
+    target: &Target,
+) -> Result<MergedInputs> {
     let mut merged = MergedInputs::default();
-    for dependency in manifest.dependencies.values() {
-        let Dependency::Path { path, .. } = dependency else {
+    for dependency in manifest.dependencies_for(target).values() {
+        let Dependency::Path(path_dep) = dependency else {
             continue;
         };
-        let dep_dir = manifest_dir.join(path);
+        let dep_dir = manifest_dir.join(&path_dep.path);
         let dep_manifest = Manifest::from_path(dep_dir.join("ccpm.toml"))?;
 
         if let Some(library) = &dep_manifest.lib
@@ -101,7 +109,7 @@ pub(crate) fn merged_libraries(manifest: &Manifest, manifest_dir: &Path) -> Resu
                 .extend(library.includes.iter().map(|include| dep_dir.join(include)));
         }
 
-        let nested = merged_libraries(&dep_manifest, &dep_dir)?;
+        let nested = merged_libraries(&dep_manifest, &dep_dir, target)?;
         merged.sources.extend(nested.sources);
         merged.include_dirs.extend(nested.include_dirs);
     }

@@ -98,11 +98,12 @@ fn dependency_records(manifest: &Manifest) -> Vec<IndexDependency> {
         .iter()
         .map(|(name, dependency)| {
             let req = match dependency {
-                Dependency::Portlib { version, .. } => {
-                    version.clone().unwrap_or_else(|| "*".to_owned())
+                Dependency::Version(version) => version.clone(),
+                Dependency::Registry(registry) => {
+                    registry.version.clone().unwrap_or_else(|| "*".to_owned())
                 }
-                Dependency::Git { rev, .. } => rev.clone().unwrap_or_else(|| "*".to_owned()),
-                Dependency::Path { .. } => "*".to_owned(),
+                Dependency::Git(git) => git.rev.clone().unwrap_or_else(|| "*".to_owned()),
+                Dependency::Path(_) => "*".to_owned(),
             };
             IndexDependency {
                 name: name.clone(),
