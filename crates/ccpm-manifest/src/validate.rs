@@ -1,6 +1,6 @@
 //! Manifest schema validation.
 
-use crate::manifest::{Manifest, PackageKind};
+use crate::manifest::{Manifest, PackageKind, Targets};
 
 /// A manifest schema violation.
 #[derive(Debug, thiserror::Error)]
@@ -31,6 +31,17 @@ pub enum ValidationError {
     /// A dependency was declared under an empty name.
     #[error("dependency name must not be empty")]
     EmptyDependencyName,
+
+    /// A declared target lists no backend to build it.
+    #[error("target {target:?} declares no backend")]
+    TargetWithoutBackend {
+        /// The target with an empty backend list.
+        target: String,
+    },
+
+    /// More than one target is flagged `default = true`.
+    #[error("more than one target is flagged default; at most one may be")]
+    MultipleDefaultTargets,
 
     /// A standard was set on the wrong language field, e.g. a C standard
     /// under `cxx-std` or a C++ standard under `c-std`.
@@ -99,6 +110,31 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
         }
     }
 
+    validate_targets(&manifest.targets)?;
+    if let Some(workspace) = &manifest.workspace {
+        validate_targets(&workspace.targets)?;
+    }
+
+    Ok(())
+}
+
+/// Check the `[targets]` invariants: every target lists a backend, and at most
+/// one target is the default.
+fn validate_targets(targets: &Targets) -> Result<(), ValidationError> {
+    let mut defaults = 0;
+    for (target, spec) in targets.iter() {
+        if spec.backends().is_empty() {
+            return Err(ValidationError::TargetWithoutBackend {
+                target: target.to_string(),
+            });
+        }
+        if spec.is_default() {
+            defaults += 1;
+        }
+    }
+    if defaults > 1 {
+        return Err(ValidationError::MultipleDefaultTargets);
+    }
     Ok(())
 }
 
@@ -177,6 +213,39 @@ mod tests {
     fn accepts_a_c_standard_under_c_std() {
         let manifest = parse(
             "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n\n[package.build]\nc-std = \"c17\"\n",
+        );
+        assert!(validate(&manifest).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_target_without_a_backend() {
+        let manifest = parse(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n[targets]\nlinux = []\n",
+        );
+        assert!(matches!(
+            validate(&manifest),
+            Err(ValidationError::TargetWithoutBackend { target }) if target == "linux",
+        ));
+    }
+
+    #[test]
+    fn rejects_more_than_one_default_target() {
+        let manifest = parse(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [targets.switch]\nbackends = [\"dkpm\"]\ndefault = true\n\
+             [targets.linux]\nbackends = [\"gcc\"]\ndefault = true\n",
+        );
+        assert!(matches!(
+            validate(&manifest),
+            Err(ValidationError::MultipleDefaultTargets),
+        ));
+    }
+
+    #[test]
+    fn accepts_a_valid_multi_target_manifest() {
+        let manifest = parse(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [targets]\nswitch = [\"dkpm\"]\nlinux = [\"gcc\", \"llvm\"]\n",
         );
         assert!(validate(&manifest).is_ok());
     }
