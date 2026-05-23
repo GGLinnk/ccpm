@@ -24,6 +24,9 @@ pub(crate) fn arch_and_profile_flags(
     if debug {
         flags.push("-g".to_owned());
     }
+    if config.lto.unwrap_or(false) {
+        flags.push("-flto".to_owned());
+    }
     flags
 }
 
@@ -149,10 +152,12 @@ mod tests {
             opt_level: Some(3),
             debug: Some(false),
             strip: None,
+            lto: Some(true),
         };
         let flags = arch_and_profile_flags(Profile::Dev, &config, &StubToolchain);
         assert!(flags.contains(&"-O3".to_owned()));
         assert!(!flags.contains(&"-g".to_owned()));
+        assert!(flags.contains(&"-flto".to_owned()));
     }
 
     #[test]

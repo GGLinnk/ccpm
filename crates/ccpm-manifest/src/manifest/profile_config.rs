@@ -18,4 +18,7 @@ pub struct ProfileConfig {
     /// Whether the linked artifact is stripped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strip: Option<bool>,
+    /// Whether link-time optimization (`-flto`) is enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lto: Option<bool>,
 }

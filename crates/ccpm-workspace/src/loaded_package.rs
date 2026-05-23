@@ -154,5 +154,6 @@ fn merge_profile(base: ProfileConfig, over: ProfileConfig) -> ProfileConfig {
         opt_level: over.opt_level.or(base.opt_level),
         debug: over.debug.or(base.debug),
         strip: over.strip.or(base.strip),
+        lto: over.lto.or(base.lto),
     }
 }

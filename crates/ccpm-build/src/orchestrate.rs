@@ -168,6 +168,10 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         {
             link_flags.push("-s".to_owned());
         }
+        // Link-time optimization must be passed at link as well as compile.
+        if profile_config.lto.unwrap_or(false) {
+            link_flags.push("-flto".to_owned());
+        }
         let spec = LinkSpec {
             output: elf.clone(),
             library_dirs: request.toolchain.system_library_dirs(),
