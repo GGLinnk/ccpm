@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ccpm_core::LanguageStandard;
 use serde::{Deserialize, Serialize};
 
 /// Source layout and compiler settings for an application package.
@@ -17,9 +18,12 @@ pub struct BuildConfig {
     /// Directories of raw data files embedded via bin2s.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<PathBuf>,
-    /// C++ standard passed as `-std=<value>`.
+    /// C++ standard applied to C++ translation units as `-std=<value>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cxx_std: Option<String>,
+    pub cxx_std: Option<LanguageStandard>,
+    /// C standard applied to C translation units as `-std=<value>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c_std: Option<LanguageStandard>,
     /// Preprocessor defines passed as `-D<value>`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub defines: Vec<String>,

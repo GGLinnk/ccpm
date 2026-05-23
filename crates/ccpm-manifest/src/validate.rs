@@ -31,6 +31,20 @@ pub enum ValidationError {
     /// A dependency was declared under an empty name.
     #[error("dependency name must not be empty")]
     EmptyDependencyName,
+
+    /// A standard was set on the wrong language field, e.g. a C standard
+    /// under `cxx-std` or a C++ standard under `c-std`.
+    #[error("{field} must name a {expected} standard, but {value:?} is a {actual} standard")]
+    StandardLanguageMismatch {
+        /// The manifest field that was set.
+        field: &'static str,
+        /// The language the field expects (`C` or `C++`).
+        expected: &'static str,
+        /// The language the given standard actually belongs to.
+        actual: &'static str,
+        /// The rejected standard, rendered as its flag token.
+        value: String,
+    },
 }
 
 /// Check a manifest against the schema invariants.
@@ -55,6 +69,27 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
                 });
             }
             _ => {}
+        }
+
+        if let Some(standard) = package.build.cxx_std
+            && !standard.is_cpp()
+        {
+            return Err(ValidationError::StandardLanguageMismatch {
+                field: "cxx-std",
+                expected: "C++",
+                actual: "C",
+                value: standard.to_string(),
+            });
+        }
+        if let Some(standard) = package.build.c_std
+            && standard.is_cpp()
+        {
+            return Err(ValidationError::StandardLanguageMismatch {
+                field: "c-std",
+                expected: "C",
+                actual: "C++",
+                value: standard.to_string(),
+            });
         }
     }
 
@@ -120,6 +155,28 @@ mod tests {
     fn accepts_valid_app_manifest() {
         let manifest = parse(
             "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n",
+        );
+        assert!(validate(&manifest).is_ok());
+    }
+
+    #[test]
+    fn rejects_a_c_standard_under_cxx_std() {
+        let manifest = parse(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n[package.build]\ncxx-std = \"c11\"\n",
+        );
+        assert!(matches!(
+            validate(&manifest),
+            Err(ValidationError::StandardLanguageMismatch {
+                field: "cxx-std",
+                ..
+            }),
+        ));
+    }
+
+    #[test]
+    fn accepts_a_c_standard_under_c_std() {
+        let manifest = parse(
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n\n[package.build]\nc-std = \"c17\"\n",
         );
         assert!(validate(&manifest).is_ok());
     }

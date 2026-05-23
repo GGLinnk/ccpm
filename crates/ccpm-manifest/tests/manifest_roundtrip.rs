@@ -1,7 +1,7 @@
 //! End-to-end parse, validate, and round-trip checks against manifests that
 //! mirror the reference Switch homebrew projects.
 
-use ccpm_core::{BackendKind, Language, Target};
+use ccpm_core::{BackendKind, Language, LanguageStandard, Target};
 use ccpm_manifest::{Dependency, LockedPackage, LockedSource, Lockfile, Manifest, PackageKind};
 
 const NXDIAG_APP_MANIFEST: &str = r#"
@@ -81,7 +81,7 @@ fn parses_the_app_manifest_fields() {
         package.targets.default,
         Some(Target::new("switch").unwrap()),
     );
-    assert_eq!(package.build.cxx_std.as_deref(), Some("gnu++17"));
+    assert_eq!(package.build.cxx_std, Some(LanguageStandard::GnuCpp17));
 
     let json_c = manifest.dependencies.get("json-c").expect("json-c dep");
     assert_eq!(json_c.links(), Some("json-c"));

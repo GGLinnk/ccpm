@@ -97,10 +97,13 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let base_flags =
         flags::arch_and_profile_flags(request.profile, &profile_config, request.toolchain);
     let cxx_flags = flags::cxx_only_flags(&package.build);
+    let c_flags = flags::c_only_flags(&package.build);
     let defines = flags::all_defines(&package.build, request.toolchain);
 
     // A compile-flag change forces every unit to be rebuilt.
-    let fingerprint_value = compose_fingerprint(&base_flags, &cxx_flags, &defines, &include_dirs);
+    let language_flags: Vec<String> = cxx_flags.iter().chain(c_flags.iter()).cloned().collect();
+    let fingerprint_value =
+        compose_fingerprint(&base_flags, &language_flags, &defines, &include_dirs);
     let forced =
         fingerprint::read(&layout.fingerprint()).as_deref() != Some(fingerprint_value.as_str());
 
@@ -109,8 +112,9 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         .iter()
         .map(|source| {
             let mut unit_flags = base_flags.clone();
-            if source.language == CompileLanguage::Cpp {
-                unit_flags.extend(cxx_flags.iter().cloned());
+            match source.language {
+                CompileLanguage::Cpp => unit_flags.extend(cxx_flags.iter().cloned()),
+                CompileLanguage::C => unit_flags.extend(c_flags.iter().cloned()),
             }
             CompileUnit {
                 source: source.path.clone(),

@@ -18,6 +18,13 @@ pub enum Error {
         value: String,
     },
 
+    /// A string did not name any known C or C++ language standard.
+    #[error("unknown language standard: {value:?}")]
+    UnknownStandard {
+        /// The unrecognized input.
+        value: String,
+    },
+
     /// A string did not name any known build profile.
     #[error("unknown build profile: {value:?}")]
     UnknownProfile {

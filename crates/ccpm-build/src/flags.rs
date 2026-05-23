@@ -1,11 +1,11 @@
 //! Compiler and linker flag composition.
 
-use ccpm_core::Profile;
+use ccpm_core::{LanguageStandard, Profile};
 use ccpm_manifest::{BuildConfig, ProfileConfig};
 use ccpm_toolchain::Toolchain;
 
 /// The default C++ standard when a manifest does not set one.
-const DEFAULT_CXX_STD: &str = "gnu++17";
+const DEFAULT_CXX_STD: LanguageStandard = LanguageStandard::GnuCpp17;
 
 /// Toolchain and profile flags applied to every translation unit.
 pub(crate) fn arch_and_profile_flags(
@@ -29,13 +29,21 @@ pub(crate) fn arch_and_profile_flags(
 
 /// Flags applied only to C++ translation units.
 pub(crate) fn cxx_only_flags(build: &BuildConfig) -> Vec<String> {
-    let standard = build
-        .cxx_std
-        .clone()
-        .unwrap_or_else(|| DEFAULT_CXX_STD.to_owned());
-    let mut flags = vec![format!("-std={standard}")];
+    let standard = build.cxx_std.unwrap_or(DEFAULT_CXX_STD);
+    let mut flags = vec![format!("-std={}", standard.as_flag())];
     flags.extend(build.cxxflags.iter().cloned());
     flags
+}
+
+/// Flags applied only to C translation units.
+///
+/// Unlike C++, C carries no default standard: a C unit is built against the
+/// compiler's own default unless the manifest names a `c-std`.
+pub(crate) fn c_only_flags(build: &BuildConfig) -> Vec<String> {
+    match build.c_std {
+        Some(standard) => vec![format!("-std={}", standard.as_flag())],
+        None => Vec::new(),
+    }
 }
 
 /// Preprocessor defines: the toolchain's target defines plus the manifest's.
@@ -131,6 +139,17 @@ mod tests {
         let flags = cxx_only_flags(&build);
         assert!(flags.contains(&"-std=gnu++17".to_owned()));
         assert!(flags.contains(&"-fno-rtti".to_owned()));
+    }
+
+    #[test]
+    fn c_flags_carry_the_standard_only_when_set() {
+        assert!(c_only_flags(&BuildConfig::default()).is_empty());
+
+        let build = BuildConfig {
+            c_std: Some(LanguageStandard::C17),
+            ..BuildConfig::default()
+        };
+        assert_eq!(c_only_flags(&build), ["-std=c17"]);
     }
 
     #[test]
