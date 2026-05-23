@@ -50,6 +50,7 @@ pub enum Command {
 #[derive(clap::Args)]
 pub struct NewArgs {
     /// The directory and package name to create.
+    #[arg(env = "CCPM_NEW_NAME")]
     pub name: String,
 }
 
@@ -57,7 +58,7 @@ pub struct NewArgs {
 #[derive(clap::Args)]
 pub struct InitArgs {
     /// The project directory; defaults to the current directory.
-    #[arg(default_value = ".")]
+    #[arg(env = "CCPM_INIT_PATH", default_value = ".")]
     pub path: PathBuf,
 }
 
@@ -65,12 +66,13 @@ pub struct InitArgs {
 #[derive(clap::Args)]
 pub struct AddArgs {
     /// The portlib package name.
+    #[arg(env = "CCPM_ADD_NAME")]
     pub name: String,
     /// The version requirement, in pacman requirement syntax (`>=1.3`).
-    #[arg(long)]
+    #[arg(long, env = "CCPM_ADD_VERSION")]
     pub version: Option<String>,
     /// The linker library name, when it differs from the package name.
-    #[arg(long)]
+    #[arg(long, env = "CCPM_ADD_LINKS")]
     pub links: Option<String>,
 }
 
@@ -78,6 +80,7 @@ pub struct AddArgs {
 #[derive(clap::Args)]
 pub struct RemoveArgs {
     /// The dependency name to remove.
+    #[arg(env = "CCPM_REMOVE_NAME")]
     pub name: String,
 }
 
@@ -85,6 +88,7 @@ pub struct RemoveArgs {
 #[derive(clap::Args)]
 pub struct SearchArgs {
     /// The substring to search package names for.
+    #[arg(env = "CCPM_SEARCH_QUERY")]
     pub query: String,
     /// The backend plugin to query; defaults to the enclosing project's
     /// default target's backend.
@@ -96,7 +100,7 @@ pub struct SearchArgs {
 #[derive(clap::Args)]
 pub struct PublishArgs {
     /// The registry to publish to; defaults to the configured registry.
-    #[arg(long)]
+    #[arg(long, env = "CCPM_REGISTRY")]
     pub registry: Option<String>,
 }
 
@@ -104,6 +108,7 @@ pub struct PublishArgs {
 #[derive(clap::Args)]
 pub struct LoginArgs {
     /// The ccpkg API token to store.
+    #[arg(env = "CCPM_TOKEN")]
     pub token: String,
 }
 
@@ -148,16 +153,19 @@ pub enum PluginCommand {
     /// Install a plugin into the store from a directory.
     Add {
         /// The plugin directory to install.
+        #[arg(env = "CCPM_PLUGIN_PATH")]
         path: PathBuf,
     },
     /// Register a locally built plugin directory in place.
     Link {
         /// The plugin directory to register.
+        #[arg(env = "CCPM_PLUGIN_PATH")]
         path: PathBuf,
     },
     /// Remove an installed or linked plugin.
     Remove {
         /// The name of the plugin to remove.
+        #[arg(env = "CCPM_PLUGIN_NAME")]
         name: String,
     },
 }
@@ -166,7 +174,7 @@ pub enum PluginCommand {
 #[derive(clap::Args)]
 pub struct BuildArgs {
     /// Build with the release profile.
-    #[arg(long)]
+    #[arg(long, env = "CCPM_RELEASE")]
     pub release: bool,
     /// The target to build; defaults to the manifest's default target.
     #[arg(long, env = "CCPM_TARGET")]
@@ -180,7 +188,7 @@ pub struct BuildArgs {
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// Build with the release profile.
-    #[arg(long)]
+    #[arg(long, env = "CCPM_RELEASE")]
     pub release: bool,
     /// The Switch host address to deploy to.
     #[arg(long, env = "CCPM_HOST")]
