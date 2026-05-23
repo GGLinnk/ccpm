@@ -1,0 +1,314 @@
+//! Translating plugin requests into native-backend calls.
+
+use std::path::PathBuf;
+
+use ccpm_backend::{BuildBackend, DebugBackend, PackageBackend, PackagingBackend};
+use ccpm_plugin_protocol::{RemoteError, Reply, Request, Response};
+use ccpm_toolchain::{Toolchain, ToolchainDescription};
+
+/// Borrowed references to the capabilities a request can be dispatched to.
+///
+/// The package backend is always present; the toolchain-dependent capabilities
+/// are absent until a devkitPro toolchain has been installed.
+pub(crate) struct Capabilities<'a> {
+    pub(crate) package: &'a dyn PackageBackend,
+    pub(crate) toolchain: Option<ToolchainCapabilities<'a>>,
+}
+
+/// The capabilities that require an installed devkitPro toolchain.
+pub(crate) struct ToolchainCapabilities<'a> {
+    pub(crate) toolchain: &'a dyn Toolchain,
+    pub(crate) build: &'a dyn BuildBackend,
+    pub(crate) packaging: &'a dyn PackagingBackend,
+    pub(crate) debug: &'a dyn DebugBackend,
+}
+
+/// Answer one request by calling the matching capability.
+pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Response {
+    match request {
+        Request::RefreshIndexes => done(capabilities.package.refresh_indexes()),
+        Request::Search { query } => capabilities
+            .package
+            .search(query)
+            .map(Reply::Packages)
+            .map_err(remote_error),
+        Request::ResolvedMeta { name } => capabilities
+            .package
+            .resolved_meta(name)
+            .map(Reply::ResolvedMeta)
+            .map_err(remote_error),
+        Request::Installed { name } => capabilities
+            .package
+            .installed(name)
+            .map(Reply::Installed)
+            .map_err(remote_error),
+        Request::EnsureInstalled { packages } => {
+            done(capabilities.package.ensure_installed(packages))
+        }
+        Request::ToolchainInfo => {
+            let toolchain = require_toolchain(capabilities)?;
+            Ok(Reply::Toolchain(ToolchainDescription::capture(
+                toolchain.toolchain,
+            )))
+        }
+        Request::Compile { unit } => artifact(require_toolchain(capabilities)?.build.compile(unit)),
+        Request::Link { objects, spec } => {
+            artifact(require_toolchain(capabilities)?.build.link(objects, spec))
+        }
+        Request::EmbedData {
+            data_file,
+            output_dir,
+        } => artifact(
+            require_toolchain(capabilities)?
+                .build
+                .embed_data(data_file, output_dir),
+        ),
+        Request::Package { request } => {
+            artifact(require_toolchain(capabilities)?.packaging.package(request))
+        }
+        Request::Deploy { artifact, host } => done(
+            require_toolchain(capabilities)?
+                .debug
+                .deploy(artifact, host.as_deref()),
+        ),
+        Request::AttachGdb { artifact } => {
+            done(require_toolchain(capabilities)?.debug.attach_gdb(artifact))
+        }
+        // A later protocol version may carry requests this plugin predates.
+        _ => Err(RemoteError::failed(
+            "the plugin does not support this request",
+        )),
+    }
+}
+
+/// Borrow the toolchain capabilities, or report that none is installed.
+fn require_toolchain<'a>(
+    capabilities: &'a Capabilities<'_>,
+) -> core::result::Result<&'a ToolchainCapabilities<'a>, RemoteError> {
+    capabilities.toolchain.as_ref().ok_or_else(|| {
+        RemoteError::failed("devkitPro toolchain not installed; run `ccpm toolchain install`")
+    })
+}
+
+/// Map a no-value backend result onto a reply.
+fn done(result: ccpm_backend::Result<()>) -> Response {
+    result.map(|()| Reply::Done).map_err(remote_error)
+}
+
+/// Map an artifact-path backend result onto a reply.
+fn artifact(result: ccpm_backend::Result<PathBuf>) -> Response {
+    result.map(Reply::Artifact).map_err(remote_error)
+}
+
+/// Convert a backend error into the structured wire error type.
+fn remote_error(error: ccpm_backend::Error) -> RemoteError {
+    match error {
+        ccpm_backend::Error::MissingPackages {
+            packages,
+            install_command,
+        } => RemoteError::MissingPackages {
+            packages,
+            install_command,
+        },
+        ccpm_backend::Error::ToolFailed {
+            tool,
+            exit_code,
+            stderr,
+        } => RemoteError::ToolFailed {
+            tool,
+            exit_code,
+            stderr,
+        },
+        other => RemoteError::Failed {
+            message: error_chain(&other),
+        },
+    }
+}
+
+/// Render an error together with its full source chain.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use ccpm_backend::{
+        CompileUnit, Error, LinkSpec, PackageMeta, PackageRequest, Result as BackendResult,
+    };
+    use ccpm_core::{BackendKind, Target};
+
+    use super::*;
+
+    /// A capability stub implementing every backend trait with canned answers.
+    struct Stub;
+
+    impl Toolchain for Stub {
+        fn target(&self) -> Target {
+            Target::new("switch").unwrap()
+        }
+        fn c_compiler(&self) -> PathBuf {
+            PathBuf::from("cc")
+        }
+        fn cxx_compiler(&self) -> PathBuf {
+            PathBuf::from("c++")
+        }
+        fn compile_flags(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn link_flags(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn target_defines(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn system_include_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn system_library_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn default_libraries(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    impl PackageBackend for Stub {
+        fn kind(&self) -> BackendKind {
+            BackendKind::native()
+        }
+        fn refresh_indexes(&self) -> BackendResult<()> {
+            Err(Error::Plugin {
+                message: "the index is offline".to_owned(),
+            })
+        }
+        fn search(&self, _query: &str) -> BackendResult<Vec<PackageMeta>> {
+            Ok(Vec::new())
+        }
+        fn resolved_meta(&self, _name: &str) -> BackendResult<Option<PackageMeta>> {
+            Ok(None)
+        }
+        fn installed(&self, name: &str) -> BackendResult<bool> {
+            Ok(name == "present")
+        }
+        fn ensure_installed(&self, _packages: &[String]) -> BackendResult<()> {
+            Ok(())
+        }
+    }
+
+    impl BuildBackend for Stub {
+        fn kind(&self) -> BackendKind {
+            BackendKind::native()
+        }
+        fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
+            Ok(unit.object.clone())
+        }
+        fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
+            Ok(spec.output.clone())
+        }
+        fn embed_data(&self, _data_file: &Path, output_dir: &Path) -> BackendResult<PathBuf> {
+            Ok(output_dir.join("data.o"))
+        }
+    }
+
+    impl PackagingBackend for Stub {
+        fn kind(&self) -> BackendKind {
+            BackendKind::native()
+        }
+        fn package(&self, request: &PackageRequest) -> BackendResult<PathBuf> {
+            Ok(request.output_dir.join(&request.package_name))
+        }
+    }
+
+    impl DebugBackend for Stub {
+        fn kind(&self) -> BackendKind {
+            BackendKind::native()
+        }
+        fn deploy(&self, _nro: &Path, _host: Option<&str>) -> BackendResult<()> {
+            Ok(())
+        }
+        fn attach_gdb(&self, _nro: &Path) -> BackendResult<()> {
+            Ok(())
+        }
+    }
+
+    /// Capabilities with the toolchain present.
+    fn capabilities() -> Capabilities<'static> {
+        Capabilities {
+            package: &Stub,
+            toolchain: Some(ToolchainCapabilities {
+                toolchain: &Stub,
+                build: &Stub,
+                packaging: &Stub,
+                debug: &Stub,
+            }),
+        }
+    }
+
+    /// Capabilities with no toolchain installed.
+    fn capabilities_without_toolchain() -> Capabilities<'static> {
+        Capabilities {
+            package: &Stub,
+            toolchain: None,
+        }
+    }
+
+    #[test]
+    fn toolchain_info_returns_the_captured_toolchain() {
+        let reply = dispatch(&Request::ToolchainInfo, &capabilities()).unwrap();
+        match reply {
+            Reply::Toolchain(description) => {
+                assert_eq!(description.target, Target::new("switch").unwrap());
+            }
+            other => panic!("expected a toolchain reply, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_installed_query_is_answered_by_the_package_backend() {
+        let present = dispatch(
+            &Request::Installed {
+                name: "present".to_owned(),
+            },
+            &capabilities(),
+        );
+        assert_eq!(present, Ok(Reply::Installed(true)));
+    }
+
+    #[test]
+    fn a_backend_error_becomes_a_remote_error() {
+        let response = dispatch(&Request::RefreshIndexes, &capabilities());
+        assert!(matches!(
+            response,
+            Err(RemoteError::Failed { message }) if message.contains("offline"),
+        ));
+    }
+
+    #[test]
+    fn package_requests_work_without_a_toolchain() {
+        let response = dispatch(
+            &Request::Installed {
+                name: "present".to_owned(),
+            },
+            &capabilities_without_toolchain(),
+        );
+        assert_eq!(response, Ok(Reply::Installed(true)));
+    }
+
+    #[test]
+    fn build_requests_fail_clearly_without_a_toolchain() {
+        let response = dispatch(&Request::ToolchainInfo, &capabilities_without_toolchain());
+        assert!(matches!(
+            response,
+            Err(RemoteError::Failed { message }) if message.contains("not installed"),
+        ));
+    }
+}

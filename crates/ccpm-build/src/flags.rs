@@ -1,0 +1,152 @@
+//! Compiler and linker flag composition.
+
+use ccpm_core::Profile;
+use ccpm_manifest::{BuildConfig, ProfileConfig};
+use ccpm_toolchain::Toolchain;
+
+/// The default C++ standard when a manifest does not set one.
+const DEFAULT_CXX_STD: &str = "gnu++17";
+
+/// Toolchain and profile flags applied to every translation unit.
+pub(crate) fn arch_and_profile_flags(
+    profile: Profile,
+    config: &ProfileConfig,
+    toolchain: &dyn Toolchain,
+) -> Vec<String> {
+    let mut flags = toolchain.compile_flags();
+    let opt_level = config.opt_level.unwrap_or(match profile {
+        Profile::Dev => 0,
+        Profile::Release => 2,
+        _ => 0,
+    });
+    flags.push(format!("-O{opt_level}"));
+    let debug = config.debug.unwrap_or(matches!(profile, Profile::Dev));
+    if debug {
+        flags.push("-g".to_owned());
+    }
+    flags
+}
+
+/// Flags applied only to C++ translation units.
+pub(crate) fn cxx_only_flags(build: &BuildConfig) -> Vec<String> {
+    let standard = build
+        .cxx_std
+        .clone()
+        .unwrap_or_else(|| DEFAULT_CXX_STD.to_owned());
+    let mut flags = vec![format!("-std={standard}")];
+    flags.extend(build.cxxflags.iter().cloned());
+    flags
+}
+
+/// Preprocessor defines: the toolchain's target defines plus the manifest's.
+pub(crate) fn all_defines(build: &BuildConfig, toolchain: &dyn Toolchain) -> Vec<String> {
+    let mut defines = toolchain.target_defines();
+    defines.extend(build.defines.iter().cloned());
+    defines
+}
+
+/// Linked libraries: the portlib link names followed by the toolchain's
+/// default libraries.
+pub(crate) fn link_libraries(portlib_links: &[String], toolchain: &dyn Toolchain) -> Vec<String> {
+    let mut libraries = portlib_links.to_vec();
+    libraries.extend(toolchain.default_libraries());
+    libraries
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use ccpm_core::Target;
+
+    use super::*;
+
+    /// A minimal toolchain stub for flag-composition tests.
+    struct StubToolchain;
+
+    impl Toolchain for StubToolchain {
+        fn target(&self) -> Target {
+            Target::new("stub").unwrap()
+        }
+        fn c_compiler(&self) -> PathBuf {
+            PathBuf::from("cc")
+        }
+        fn cxx_compiler(&self) -> PathBuf {
+            PathBuf::from("c++")
+        }
+        fn compile_flags(&self) -> Vec<String> {
+            vec!["-march=stub".to_owned()]
+        }
+        fn link_flags(&self) -> Vec<String> {
+            vec!["-march=stub".to_owned()]
+        }
+        fn target_defines(&self) -> Vec<String> {
+            vec!["STUB_TARGET".to_owned()]
+        }
+        fn system_include_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn system_library_dirs(&self) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn default_libraries(&self) -> Vec<String> {
+            vec!["c".to_owned()]
+        }
+    }
+
+    #[test]
+    fn release_profile_defaults_to_optimisation_level_two() {
+        let flags =
+            arch_and_profile_flags(Profile::Release, &ProfileConfig::default(), &StubToolchain);
+        assert!(flags.contains(&"-O2".to_owned()));
+        assert!(!flags.contains(&"-g".to_owned()));
+    }
+
+    #[test]
+    fn dev_profile_defaults_to_debug_info() {
+        let flags = arch_and_profile_flags(Profile::Dev, &ProfileConfig::default(), &StubToolchain);
+        assert!(flags.contains(&"-O0".to_owned()));
+        assert!(flags.contains(&"-g".to_owned()));
+        assert!(flags.contains(&"-march=stub".to_owned()));
+    }
+
+    #[test]
+    fn manifest_overrides_take_precedence() {
+        let config = ProfileConfig {
+            opt_level: Some(3),
+            debug: Some(false),
+            strip: None,
+        };
+        let flags = arch_and_profile_flags(Profile::Dev, &config, &StubToolchain);
+        assert!(flags.contains(&"-O3".to_owned()));
+        assert!(!flags.contains(&"-g".to_owned()));
+    }
+
+    #[test]
+    fn cxx_flags_default_the_standard_and_keep_manifest_flags() {
+        let build = BuildConfig {
+            cxxflags: vec!["-fno-rtti".to_owned()],
+            ..BuildConfig::default()
+        };
+        let flags = cxx_only_flags(&build);
+        assert!(flags.contains(&"-std=gnu++17".to_owned()));
+        assert!(flags.contains(&"-fno-rtti".to_owned()));
+    }
+
+    #[test]
+    fn link_libraries_append_the_toolchain_defaults() {
+        let libraries = link_libraries(&["deko3d".to_owned()], &StubToolchain);
+        assert_eq!(libraries, ["deko3d", "c"]);
+    }
+
+    #[test]
+    fn defines_combine_toolchain_and_manifest() {
+        let build = BuildConfig {
+            defines: vec!["APP_DEFINE".to_owned()],
+            ..BuildConfig::default()
+        };
+        let defines = all_defines(&build, &StubToolchain);
+        assert!(defines.contains(&"STUB_TARGET".to_owned()));
+        assert!(defines.contains(&"APP_DEFINE".to_owned()));
+    }
+}

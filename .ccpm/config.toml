@@ -1,0 +1,6 @@
+# ccpm configuration.
+
+[registry]
+# The default ccpkg registry: `ccpm publish` targets it unless `--registry`
+# overrides. `ccpkg.ccpm-rs.com` redirects here.
+default = "https://pkg.ccpm-rs.com"

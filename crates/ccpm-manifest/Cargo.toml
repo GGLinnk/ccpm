@@ -1,0 +1,20 @@
+[package]
+name = "ccpm-manifest"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "ccpm.toml and ccpm.lock parsing, serialization, and validation."
+
+[lints]
+workspace = true
+
+[dependencies]
+ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

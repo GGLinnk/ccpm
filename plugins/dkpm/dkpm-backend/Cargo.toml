@@ -1,0 +1,20 @@
+[package]
+name = "dkpm-backend"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Native devkitPro backend implementation that shells out to devkitPro tooling."
+
+[lints]
+workspace = true
+
+[dependencies]
+ccpm-backend = { version = "0.1.0", path = "../../../crates/ccpm-backend" }
+ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
+ccpm-pacman = { version = "0.1.0", path = "../../../providers/pacman" }
+dkpm-toolchain = { version = "0.1.0", path = "../dkpm-toolchain" }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

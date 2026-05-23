@@ -1,0 +1,23 @@
+[package]
+name = "dkpm-plugin"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "The devkitPro plugin executable for ccpm."
+
+[[bin]]
+name = "ccpm-plugin-dkpm"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ccpm-backend = { version = "0.1.0", path = "../../../crates/ccpm-backend" }
+ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
+ccpm-plugin-protocol = { version = "0.1.0", path = "../../../crates/ccpm-plugin-protocol" }
+ccpm-toolchain = { version = "0.1.0", path = "../../../crates/ccpm-toolchain" }
+dkpm-backend = { version = "0.1.0", path = "../dkpm-backend" }
+dkpm-toolchain = { version = "0.1.0", path = "../dkpm-toolchain" }

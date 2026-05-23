@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "plugins/dkpm/*", "providers/*", "services/*"]
+exclude = ["services/ccpkg-web"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["GGLinnk"]
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+anyhow = "1.0.102"
+clap = { version = "4.6.1", features = ["derive", "env"] }
+flate2 = "1.1.9"
+home = "0.5.9"
+rayon = "1.12.0"
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tar = "0.4.45"
+tempfile = "3.27.0"
+thiserror = "2.0.18"
+toml = "1.1.2"
+toml_edit = "0.25.11"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["fmt", "env-filter", "json"] }

@@ -1,0 +1,336 @@
+//! The registry's on-disk layout.
+//!
+//! A registry's data directory holds `index/` (the sparse-index files, one
+//! per package, in cargo's bucketed layout) and `archives/` (the package
+//! archives, one directory per package).
+
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use ccpm_ccpkg::{IndexRecord, index_path};
+
+use crate::error::{Error, Result};
+
+/// The data directory of a running registry.
+///
+/// Cloning shares the write lock, so every clone serializes its index
+/// read-modify-write sequences against the others (the HTTP request loop
+/// publishing or yanking, and the background mirror worker). Reads stay
+/// lock-free: writes land atomically (write a temp file, then rename it over
+/// the target), so a reader observes either the old file or the new one,
+/// never a partially written one.
+#[derive(Debug, Clone)]
+pub struct Storage {
+    root: PathBuf,
+    write_lock: Arc<Mutex<()>>,
+}
+
+impl Storage {
+    /// Open the storage rooted at `root`, creating its directory tree.
+    pub fn open(root: &Path) -> Result<Self> {
+        let root = root.to_path_buf();
+        for subdirectory in ["index", "archives"] {
+            create_dir(&root.join(subdirectory))?;
+        }
+        Ok(Storage {
+            root,
+            write_lock: Arc::new(Mutex::new(())),
+        })
+    }
+
+    /// The index file of a package.
+    fn index_file(&self, name: &str) -> PathBuf {
+        self.root.join("index").join(index_path(name))
+    }
+
+    /// The archive file of a package version.
+    fn archive_file(&self, name: &str, version: &str) -> PathBuf {
+        self.root
+            .join("archives")
+            .join(name)
+            .join(format!("{name}-{version}.tar.zst"))
+    }
+
+    /// The raw newline-delimited JSON of a package's index file.
+    pub fn read_index_raw(&self, name: &str) -> Result<Option<String>> {
+        match fs::read_to_string(self.index_file(name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Error::Io {
+                operation: "reading the index of",
+                path: self.index_file(name),
+                source,
+            }),
+        }
+    }
+
+    /// The parsed records of a package, oldest first; empty when unpublished.
+    pub fn read_index(&self, name: &str) -> Result<Vec<IndexRecord>> {
+        let Some(text) = self.read_index_raw(name)? else {
+            return Ok(Vec::new());
+        };
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                serde_json::from_str(line).map_err(|source| Error::Index {
+                    name: name.to_owned(),
+                    source,
+                })
+            })
+            .collect()
+    }
+
+    /// Atomically add a new version and its archive to a package, unless a
+    /// record with that version already exists.
+    ///
+    /// Serialized against every other index mutation by the registry write
+    /// lock, so concurrent publishes and mirror runs never lose a record.
+    pub fn add_version(&self, record: IndexRecord, archive: &[u8]) -> Result<AddOutcome> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .expect("registry write lock poisoned");
+        let mut records = self.read_index(&record.name)?;
+        if records.iter().any(|existing| existing.vers == record.vers) {
+            return Ok(AddOutcome::AlreadyPresent);
+        }
+        self.store_archive(&record.name, &record.vers, archive)?;
+        let name = record.name.clone();
+        records.push(record);
+        self.write_index(&name, &records)?;
+        Ok(AddOutcome::Added)
+    }
+
+    /// Atomically set or clear a published version's yank flag, under the
+    /// registry write lock.
+    pub fn set_yank(&self, name: &str, version: &str, yanked: bool) -> Result<YankOutcome> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .expect("registry write lock poisoned");
+        let mut records = self.read_index(name)?;
+        let Some(record) = records.iter_mut().find(|record| record.vers == version) else {
+            return Ok(YankOutcome::NotFound);
+        };
+        record.yanked = yanked;
+        self.write_index(name, &records)?;
+        Ok(YankOutcome::Done)
+    }
+
+    /// Replace a package's index file with `records`, atomically.
+    ///
+    /// Private: every mutation goes through [`Storage::add_version`] or
+    /// [`Storage::set_yank`], so the write lock is never bypassed.
+    fn write_index(&self, name: &str, records: &[IndexRecord]) -> Result<()> {
+        let path = self.index_file(name);
+        if let Some(parent) = path.parent() {
+            create_dir(parent)?;
+        }
+        let mut text = String::new();
+        for record in records {
+            let line = serde_json::to_string(record).map_err(|source| Error::Index {
+                name: name.to_owned(),
+                source,
+            })?;
+            text.push_str(&line);
+            text.push('\n');
+        }
+        write_atomic(&path, text.as_bytes()).map_err(|source| Error::Io {
+            operation: "writing the index of",
+            path,
+            source,
+        })
+    }
+
+    /// Store a package version's archive, atomically.
+    fn store_archive(&self, name: &str, version: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.archive_file(name, version);
+        if let Some(parent) = path.parent() {
+            create_dir(parent)?;
+        }
+        write_atomic(&path, bytes).map_err(|source| Error::Io {
+            operation: "writing the archive of",
+            path,
+            source,
+        })
+    }
+
+    /// Read a package version's archive, if stored.
+    pub fn read_archive(&self, name: &str, version: &str) -> Result<Option<Vec<u8>>> {
+        match fs::read(self.archive_file(name, version)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Error::Io {
+                operation: "reading the archive of",
+                path: self.archive_file(name, version),
+                source,
+            }),
+        }
+    }
+
+    /// Every package name present in the index, sorted.
+    pub fn list_packages(&self) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        collect_index_files(&self.root.join("index"), &mut names)?;
+        names.sort();
+        Ok(names)
+    }
+}
+
+/// Collect the name of every index file under `dir`, recursing into buckets.
+fn collect_index_files(dir: &Path, names: &mut Vec<String>) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(source) => {
+            return Err(Error::Io {
+                operation: "listing",
+                path: dir.to_path_buf(),
+                source,
+            });
+        }
+    };
+    for entry in entries {
+        let entry = entry.map_err(|source| Error::Io {
+            operation: "listing",
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_index_files(&path, names)?;
+        } else if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+            // Skip the hidden temp files written by `write_atomic`; a package
+            // name never begins with a dot, so this only ever drops temps.
+            if !name.starts_with('.') {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Create a directory and every missing parent.
+fn create_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).map_err(|source| Error::Io {
+        operation: "creating",
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Write bytes to `path` atomically: write a sibling temp file, then rename it
+/// over the target. A concurrent reader therefore never sees a half-written
+/// file. The temp name is hidden (leading dot) and process-scoped; the index
+/// walk skips dot-files so a stray temp never appears as a package.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let directory = path.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("entry");
+    let temp = directory.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    fs::write(&temp, bytes)?;
+    // rename overwrites the destination atomically on the same filesystem on
+    // both Unix and Windows; the temp sits beside the target to guarantee it.
+    fs::rename(&temp, path)
+}
+
+/// The outcome of [`Storage::add_version`].
+pub enum AddOutcome {
+    /// The version and its archive were added.
+    Added,
+    /// A record with that version already existed; nothing changed.
+    AlreadyPresent,
+}
+
+/// The outcome of [`Storage::set_yank`].
+pub enum YankOutcome {
+    /// The version's yank flag was set.
+    Done,
+    /// No such published version exists.
+    NotFound,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+
+    fn record(name: &str, vers: &str) -> IndexRecord {
+        IndexRecord {
+            name: name.to_owned(),
+            vers: vers.to_owned(),
+            deps: Vec::new(),
+            cksum: "00".to_owned(),
+            links: None,
+            yanked: false,
+        }
+    }
+
+    #[test]
+    fn add_version_is_idempotent_per_version() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+
+        assert!(matches!(
+            storage
+                .add_version(record("switch-glm", "1.0.0"), b"a")
+                .unwrap(),
+            AddOutcome::Added,
+        ));
+        assert!(matches!(
+            storage
+                .add_version(record("switch-glm", "1.0.0"), b"a")
+                .unwrap(),
+            AddOutcome::AlreadyPresent,
+        ));
+        assert_eq!(storage.read_index("switch-glm").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn set_yank_marks_and_reports_missing() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        storage
+            .add_version(record("switch-glm", "1.0.0"), b"a")
+            .unwrap();
+
+        assert!(matches!(
+            storage.set_yank("switch-glm", "1.0.0", true).unwrap(),
+            YankOutcome::Done,
+        ));
+        assert!(storage.read_index("switch-glm").unwrap()[0].yanked);
+        assert!(matches!(
+            storage.set_yank("switch-glm", "9.9.9", true).unwrap(),
+            YankOutcome::NotFound,
+        ));
+    }
+
+    // The write lock must serialize concurrent read-modify-write sequences;
+    // without it, racing appends to one package's index lose records.
+    #[test]
+    fn concurrent_add_version_loses_no_records() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        let versions = 32u32;
+
+        thread::scope(|scope| {
+            for index in 0..versions {
+                let storage = storage.clone();
+                scope.spawn(move || {
+                    storage
+                        .add_version(record("switch-glm", &format!("1.0.{index}")), b"a")
+                        .unwrap();
+                });
+            }
+        });
+
+        assert_eq!(
+            storage.read_index("switch-glm").unwrap().len(),
+            versions as usize,
+        );
+    }
+}

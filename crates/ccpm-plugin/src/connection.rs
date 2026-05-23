@@ -1,0 +1,135 @@
+//! The framed request/response connection to a plugin process.
+
+use std::io::{Read, Write};
+
+use ccpm_backend::Error as BackendError;
+use ccpm_plugin_protocol::{
+    Hello, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response, check_version,
+    read_message, write_message,
+};
+
+/// A bidirectional, length-framed connection to a plugin.
+///
+/// Requests are written to the plugin's input and replies read from its
+/// output. The transports are boxed, so the connection is one concrete type
+/// whether it is backed by a child process or, in tests, by pipes.
+pub(crate) struct PluginConnection {
+    writer: Box<dyn Write + Send>,
+    reader: Box<dyn Read + Send>,
+}
+
+impl PluginConnection {
+    /// Build a connection over an established writer/reader pair.
+    pub(crate) fn new(writer: Box<dyn Write + Send>, reader: Box<dyn Read + Send>) -> Self {
+        PluginConnection { writer, reader }
+    }
+
+    /// Exchange the opening handshake and return the plugin's `Ready` reply.
+    pub(crate) fn handshake(&mut self) -> ccpm_plugin_protocol::Result<Ready> {
+        write_message(
+            &mut self.writer,
+            &Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )?;
+        let ready: Ready = read_message(&mut self.reader)?;
+        check_version(PROTOCOL_VERSION, ready.protocol_version)?;
+        Ok(ready)
+    }
+
+    /// Send one capability request and await its reply.
+    pub(crate) fn call(&mut self, request: &Request) -> Result<Reply, BackendError> {
+        write_message(&mut self.writer, request).map_err(transport_error)?;
+        let response: Response = read_message(&mut self.reader).map_err(transport_error)?;
+        response.map_err(backend_error)
+    }
+}
+
+/// Wrap a protocol transport failure as a backend error.
+fn transport_error(error: ccpm_plugin_protocol::Error) -> BackendError {
+    BackendError::Io {
+        source: Box::new(error),
+    }
+}
+
+/// Reconstruct a backend error from the plugin's structured wire error.
+fn backend_error(remote: RemoteError) -> BackendError {
+    match remote {
+        RemoteError::MissingPackages {
+            packages,
+            install_command,
+        } => BackendError::MissingPackages {
+            packages,
+            install_command,
+        },
+        RemoteError::ToolFailed {
+            tool,
+            exit_code,
+            stderr,
+        } => BackendError::ToolFailed {
+            tool,
+            exit_code,
+            stderr,
+        },
+        other => BackendError::Plugin {
+            message: other.to_string(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::pipe;
+    use std::thread;
+
+    use ccpm_plugin_protocol::RemoteError;
+
+    use super::*;
+
+    /// Run a one-shot fake plugin: answer a single request with `response`.
+    fn one_shot(response: Response) -> PluginConnection {
+        let (request_reader, request_writer) = pipe().unwrap();
+        let (reply_reader, reply_writer) = pipe().unwrap();
+        thread::spawn(move || {
+            let mut request_reader = request_reader;
+            let mut reply_writer = reply_writer;
+            let _request: Request = read_message(&mut request_reader).unwrap();
+            write_message(&mut reply_writer, &response).unwrap();
+        });
+        PluginConnection::new(Box::new(request_writer), Box::new(reply_reader))
+    }
+
+    #[test]
+    fn call_round_trips_a_request_and_reply() {
+        let mut connection = one_shot(Ok(Reply::Installed(true)));
+        let reply = connection
+            .call(&Request::Installed {
+                name: "switch-glm".to_owned(),
+            })
+            .unwrap();
+        assert_eq!(reply, Reply::Installed(true));
+    }
+
+    #[test]
+    fn call_maps_a_generic_remote_error_to_a_plugin_error() {
+        let mut connection = one_shot(Err(RemoteError::failed("the index is offline")));
+        let error = connection.call(&Request::RefreshIndexes).unwrap_err();
+        assert!(matches!(
+            error,
+            BackendError::Plugin { message } if message == "the index is offline",
+        ));
+    }
+
+    #[test]
+    fn call_reconstructs_a_structured_missing_packages_error() {
+        let mut connection = one_shot(Err(RemoteError::MissingPackages {
+            packages: vec!["switch-deko3d".to_owned()],
+            install_command: "dkp-pacman -S switch-deko3d".to_owned(),
+        }));
+        let error = connection.call(&Request::RefreshIndexes).unwrap_err();
+        assert!(matches!(
+            error,
+            BackendError::MissingPackages { packages, .. } if packages == ["switch-deko3d"],
+        ));
+    }
+}

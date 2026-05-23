@@ -1,0 +1,87 @@
+//! The ccpkg registry server.
+//!
+//! Serves the sparse package index and package archives, and accepts
+//! authenticated publishes and yanks.
+
+mod auth;
+mod error;
+mod logging;
+mod mirror;
+mod ops;
+mod schedule;
+mod server;
+mod storage;
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+
+/// The ccpkg registry server.
+#[derive(Parser)]
+#[command(name = "ccpkg", version, about)]
+struct Cli {
+    /// The operation to run.
+    #[command(subcommand)]
+    command: Command,
+    /// The log filter directive (a level like `info`, or a target directive
+    /// like `ccpkg=debug`).
+    #[arg(long, env = "CCPKG_LOG", default_value = "info", global = true)]
+    log_level: String,
+    /// How log records are rendered.
+    #[arg(long, env = "CCPKG_LOG_FORMAT", default_value = "human", global = true)]
+    log_format: logging::LogFormat,
+}
+
+/// The ccpkg server operations.
+#[derive(Subcommand)]
+enum Command {
+    /// Serve the registry over HTTP.
+    Serve {
+        /// The address to bind.
+        #[arg(long, env = "CCPKG_ADDR", default_value = "127.0.0.1:8080")]
+        addr: String,
+        /// The registry data directory.
+        #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
+        data: PathBuf,
+        /// Enable the authenticated manual mirror-refresh endpoint
+        /// (`POST /api/v1/mirror`), rate-limited to once an hour.
+        #[arg(long, env = "CCPKG_ALLOW_MANUAL_REFRESH")]
+        allow_manual_refresh: bool,
+    },
+    /// Mirror the devkitPro package repository into the registry.
+    Mirror {
+        /// The registry data directory.
+        #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
+        data: PathBuf,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    logging::init(&cli.log_level, cli.log_format).context("initializing logging")?;
+    match cli.command {
+        Command::Serve {
+            addr,
+            data,
+            allow_manual_refresh,
+        } => {
+            let storage = storage::Storage::open(&data).context("opening the registry storage")?;
+            let tokens = auth::Tokens::load(&data.join("tokens")).context("loading API tokens")?;
+            let mirror =
+                schedule::MirrorService::start(storage.clone(), &data, allow_manual_refresh);
+            server::serve(&addr, storage, tokens, mirror)?;
+            Ok(())
+        }
+        Command::Mirror { data } => {
+            let storage = storage::Storage::open(&data).context("opening the registry storage")?;
+            let report = mirror::mirror(&storage, &data.join(".mirror-scratch"))?;
+            tracing::info!(
+                mirrored = report.mirrored,
+                already_present = report.already_present,
+                "mirror complete",
+            );
+            Ok(())
+        }
+    }
+}

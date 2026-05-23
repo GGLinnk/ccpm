@@ -1,0 +1,17 @@
+[package]
+name = "ccpm-toolchain"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "The generic build-toolchain abstraction."
+
+[lints]
+workspace = true
+
+[dependencies]
+ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

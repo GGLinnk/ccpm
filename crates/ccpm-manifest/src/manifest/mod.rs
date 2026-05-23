@@ -1,0 +1,98 @@
+//! The `ccpm.toml` manifest schema.
+
+mod assets;
+mod backend_config;
+mod build_config;
+mod dependency;
+mod kind;
+mod library;
+mod merge_mode;
+mod nacp;
+mod package;
+mod profile_config;
+mod targets;
+mod workspace;
+mod workspace_package;
+
+pub use assets::Assets;
+pub use backend_config::BackendConfig;
+pub use build_config::BuildConfig;
+pub use dependency::Dependency;
+pub use kind::PackageKind;
+pub use library::Library;
+pub use merge_mode::MergeMode;
+pub use nacp::Nacp;
+pub use package::Package;
+pub use profile_config::ProfileConfig;
+pub use targets::{TargetConfig, Targets};
+pub use workspace::Workspace;
+pub use workspace_package::WorkspacePackage;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use ccpm_core::Profile;
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+use crate::{toml_io, validate};
+
+/// A parsed `ccpm.toml` manifest.
+///
+/// A manifest may describe a package (`[package]`, optionally with `[lib]`),
+/// a workspace root (`[workspace]`), or both. The `[dependencies]`,
+/// `[features]`, `[profile.*]`, and `[backend]` tables apply to whichever is
+/// present.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Manifest {
+    /// The `[package]` table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<Package>,
+    /// The `[lib]` table, present on library packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lib: Option<Library>,
+    /// The `[workspace]` table, present on workspace-root manifests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<Workspace>,
+    /// The `[dependencies]` table, keyed by dependency name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, Dependency>,
+    /// The `[features]` table, mapping a feature to the items it enables.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub features: BTreeMap<String, Vec<String>>,
+    /// The `[profile.*]` tables, keyed by profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profile: BTreeMap<Profile, ProfileConfig>,
+    /// The `[backend]` table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<BackendConfig>,
+}
+
+impl Manifest {
+    /// Parse a manifest from TOML text.
+    pub fn from_toml_str(text: &str) -> Result<Self> {
+        toml_io::parse_str(text)
+    }
+
+    /// Read and parse a manifest from a file.
+    pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
+        toml_io::read_file(path.as_ref())
+    }
+
+    /// Serialize the manifest to TOML text.
+    pub fn to_toml_string(&self) -> Result<String> {
+        toml_io::to_string(self)
+    }
+
+    /// Serialize the manifest and write it to a file.
+    pub fn write_to_path(&self, path: impl AsRef<Path>) -> Result<()> {
+        toml_io::write_file(self, path.as_ref())
+    }
+
+    /// Check the manifest against the schema invariants.
+    pub fn validate(&self) -> Result<()> {
+        validate::validate(self)?;
+        Ok(())
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "ccpm-ccpkg"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Client for the ccpkg registry: the sparse package index and its records."
+
+[lints]
+workspace = true
+
+[dependencies]
+pubgrub = "0.4.0"
+semver.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+ureq = "3.3.0"

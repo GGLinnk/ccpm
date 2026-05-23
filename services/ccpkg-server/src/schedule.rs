@@ -1,0 +1,264 @@
+//! Periodic and on-demand mirror refresh.
+//!
+//! A background worker thread refreshes the devkitPro mirror automatically
+//! once a week, and -- when manual mode is enabled -- on demand at most once
+//! an hour. Both paths funnel through the single worker thread, so a refresh
+//! never runs twice at once; index writes are additionally serialized by the
+//! storage write lock, so a refresh and an HTTP publish never corrupt the
+//! index.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::mirror;
+use crate::storage::Storage;
+
+/// Automatic mirror refresh cadence: once a week.
+const AUTO_REFRESH_INTERVAL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Minimum spacing between accepted manual refreshes: once an hour.
+const MANUAL_REFRESH_COOLDOWN: Duration = Duration::from_secs(60 * 60);
+
+/// After a failed refresh, wait at least this long before retrying, so a
+/// persistent upstream failure cannot busy-loop the worker.
+const RETRY_BACKOFF: Duration = Duration::from_secs(60 * 60);
+
+/// A handle to the background mirror worker.
+pub struct MirrorService {
+    state: Arc<Mutex<MirrorState>>,
+    trigger: Sender<()>,
+    manual_enabled: bool,
+}
+
+/// The lock-guarded state shared between the worker and the request loop.
+struct MirrorState {
+    /// When the last refresh completed successfully.
+    last_completed: Option<SystemTime>,
+    /// When the last refresh was attempted, successful or not.
+    last_attempt: Option<SystemTime>,
+    /// When a manual refresh was last accepted.
+    last_manual: Option<SystemTime>,
+    /// Whether a refresh is running right now.
+    running: bool,
+}
+
+/// The outcome of a manual-refresh request.
+pub enum ManualOutcome {
+    /// A refresh was scheduled.
+    Scheduled,
+    /// A refresh is already running.
+    AlreadyRunning,
+    /// The hourly cooldown has not elapsed yet.
+    TooSoon {
+        /// How long until a manual refresh is allowed again.
+        retry_after: Duration,
+    },
+}
+
+impl MirrorService {
+    /// Start the background worker and return a handle to it.
+    ///
+    /// The worker refreshes a week after the last recorded success (persisted
+    /// across restarts in `mirror-last-run`), and immediately on the first run
+    /// of a registry that has never mirrored.
+    pub fn start(storage: Storage, data: &Path, manual_enabled: bool) -> Self {
+        let scratch = data.join(".mirror-scratch");
+        let state_file = data.join("mirror-last-run");
+        let state = Arc::new(Mutex::new(MirrorState {
+            last_completed: read_last_run(&state_file),
+            last_attempt: None,
+            last_manual: None,
+            running: false,
+        }));
+        let (trigger, signals) = mpsc::channel();
+        let worker_state = Arc::clone(&state);
+        thread::Builder::new()
+            .name("ccpkg-mirror".to_owned())
+            .spawn(move || worker(storage, scratch, state_file, worker_state, signals))
+            .expect("spawning the mirror worker thread");
+        MirrorService {
+            state,
+            trigger,
+            manual_enabled,
+        }
+    }
+
+    /// Whether the manual-refresh endpoint is enabled.
+    pub fn manual_enabled(&self) -> bool {
+        self.manual_enabled
+    }
+
+    /// Request an immediate manual refresh, honoring the hourly cooldown.
+    pub fn request_manual(&self) -> ManualOutcome {
+        let now = SystemTime::now();
+        let mut state = self.state.lock().expect("mirror state lock poisoned");
+        if state.running {
+            return ManualOutcome::AlreadyRunning;
+        }
+        if let Some(last) = state.last_manual {
+            let elapsed = now.duration_since(last).unwrap_or(Duration::ZERO);
+            if elapsed < MANUAL_REFRESH_COOLDOWN {
+                return ManualOutcome::TooSoon {
+                    retry_after: MANUAL_REFRESH_COOLDOWN - elapsed,
+                };
+            }
+        }
+        state.last_manual = Some(now);
+        drop(state);
+        // The worker lives for the whole process; a send error only means it
+        // is gone, in which case there is nothing left to schedule.
+        let _ = self.trigger.send(());
+        ManualOutcome::Scheduled
+    }
+}
+
+/// Wait for the weekly deadline or a manual trigger, refresh, and repeat.
+fn worker(
+    storage: Storage,
+    scratch: PathBuf,
+    state_file: PathBuf,
+    state: Arc<Mutex<MirrorState>>,
+    signals: mpsc::Receiver<()>,
+) {
+    loop {
+        let wait = {
+            let state = state.lock().expect("mirror state lock poisoned");
+            next_wait(SystemTime::now(), state.last_completed, state.last_attempt)
+        };
+        let trigger = match signals.recv_timeout(wait) {
+            Ok(()) => "manual",
+            Err(RecvTimeoutError::Timeout) => "scheduled",
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // Coalesce any triggers that piled up while waiting into this one run.
+        while signals.try_recv().is_ok() {}
+        run_once(&storage, &scratch, &state_file, &state, trigger);
+    }
+}
+
+/// Run one refresh, recording the attempt and -- on success -- the completion.
+fn run_once(
+    storage: &Storage,
+    scratch: &Path,
+    state_file: &Path,
+    state: &Mutex<MirrorState>,
+    trigger: &str,
+) {
+    {
+        let mut state = state.lock().expect("mirror state lock poisoned");
+        state.running = true;
+        state.last_attempt = Some(SystemTime::now());
+    }
+    let _span = tracing::info_span!("mirror_refresh", trigger).entered();
+    tracing::info!("starting mirror refresh");
+    let result = mirror::mirror(storage, scratch);
+    let mut state = state.lock().expect("mirror state lock poisoned");
+    state.running = false;
+    match result {
+        Ok(report) => {
+            let now = SystemTime::now();
+            state.last_completed = Some(now);
+            if let Err(error) = write_last_run(state_file, now) {
+                tracing::warn!(error = %error, "could not persist the mirror timestamp");
+            }
+            tracing::info!(
+                mirrored = report.mirrored,
+                already_present = report.already_present,
+                "mirror refreshed",
+            );
+        }
+        Err(error) => tracing::error!(error = ?error, "mirror refresh failed"),
+    }
+}
+
+/// How long to wait before the next automatic refresh.
+///
+/// Zero when a refresh is due now (or has never run). After an attempt the
+/// wait is floored at [`RETRY_BACKOFF`], so a run that keeps failing backs off
+/// instead of spinning against the upstream repository.
+fn next_wait(
+    now: SystemTime,
+    last_completed: Option<SystemTime>,
+    last_attempt: Option<SystemTime>,
+) -> Duration {
+    let since = |earlier: SystemTime| now.duration_since(earlier).unwrap_or(Duration::ZERO);
+    let weekly = match last_completed {
+        None => Duration::ZERO,
+        Some(completed) => AUTO_REFRESH_INTERVAL.saturating_sub(since(completed)),
+    };
+    let retry_floor = match last_attempt {
+        None => Duration::ZERO,
+        Some(attempt) => RETRY_BACKOFF.saturating_sub(since(attempt)),
+    };
+    weekly.max(retry_floor)
+}
+
+/// Read the persisted last-success timestamp, if any.
+fn read_last_run(path: &Path) -> Option<SystemTime> {
+    let seconds: u64 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    Some(UNIX_EPOCH + Duration::from_secs(seconds))
+}
+
+/// Persist the last-success timestamp as unix epoch seconds.
+fn write_last_run(path: &Path, time: SystemTime) -> std::io::Result<()> {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_secs();
+    let temp = path.with_extension("tmp");
+    fs::write(&temp, seconds.to_string())?;
+    fs::rename(&temp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_never_mirrored_registry_refreshes_immediately() {
+        assert_eq!(next_wait(SystemTime::now(), None, None), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_recent_success_waits_about_a_week() {
+        let now = SystemTime::now();
+        let completed = now - Duration::from_secs(60);
+        let wait = next_wait(now, Some(completed), Some(completed));
+        assert!(wait > AUTO_REFRESH_INTERVAL - Duration::from_secs(120));
+        assert!(wait <= AUTO_REFRESH_INTERVAL);
+    }
+
+    #[test]
+    fn an_overdue_success_refreshes_immediately() {
+        let now = SystemTime::now();
+        let completed = now - (AUTO_REFRESH_INTERVAL + Duration::from_secs(60));
+        assert_eq!(
+            next_wait(now, Some(completed), Some(completed)),
+            Duration::ZERO,
+        );
+    }
+
+    #[test]
+    fn a_failed_attempt_backs_off_before_retrying() {
+        let now = SystemTime::now();
+        let attempt = now - Duration::from_secs(60);
+        // Never completed, only attempted: the weekly term is zero, so the
+        // retry floor is what keeps the worker from spinning.
+        let wait = next_wait(now, None, Some(attempt));
+        assert!(wait > Duration::ZERO);
+        assert!(wait <= RETRY_BACKOFF);
+    }
+
+    #[test]
+    fn persisted_timestamp_round_trips() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let path = temp.path().join("mirror-last-run");
+        let when = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        write_last_run(&path, when).unwrap();
+        assert_eq!(read_last_run(&path), Some(when));
+    }
+}

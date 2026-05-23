@@ -1,0 +1,19 @@
+[package]
+name = "dkpm-toolchain"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "devkitPro discovery, target presets, and toolchain flag generation."
+
+[lints]
+workspace = true
+
+[dependencies]
+ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
+ccpm-toolchain = { version = "0.1.0", path = "../../../crates/ccpm-toolchain" }
+home.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

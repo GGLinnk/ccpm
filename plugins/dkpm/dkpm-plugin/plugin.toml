@@ -1,0 +1,6 @@
+[plugin]
+name = "dkpm"
+version = "0.1.0"
+protocol-version = 1
+targets = ["switch"]
+capabilities = ["package", "build", "packaging", "debug"]

@@ -1,0 +1,20 @@
+[package]
+name = "ccpm-resolver"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+description = "Dependency graph resolution into the ccpm.lock lockfile."
+
+[lints]
+workspace = true
+
+[dependencies]
+ccpm-backend = { version = "0.1.0", path = "../ccpm-backend" }
+ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+ccpm-manifest = { version = "0.1.0", path = "../ccpm-manifest" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

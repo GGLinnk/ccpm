@@ -1,0 +1,10 @@
+project_uuid = "019e3166-9f4a-7160-be9b-18cde4b3090f"
+project_slug = "dkpm"
+
+[subscriptions]
+no_default_global = false
+auto_detect_languages = false
+languages = []
+groups = []
+memories = []
+tags = []
