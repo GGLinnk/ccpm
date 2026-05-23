@@ -5,6 +5,7 @@ A cargo-style package and project manager for C and C++, written in pure Rust.
 ![status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 [![CI](https://github.com/GGLinnk/ccpm/actions/workflows/ci.yml/badge.svg)](https://github.com/GGLinnk/ccpm/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-edition%202024-orange?logo=rust)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ccpm brings the cargo workflow to C and C++.
 You describe a project in one manifest, lock its dependencies, and build it with a single command.
@@ -122,6 +123,10 @@ Manage plugins from the CLI:
 ccpm plugin list
 ccpm plugin add ./path/to/plugin
 ```
+
+## License
+
+ccpm is released under the [MIT License](LICENSE).
 
 ---
 
