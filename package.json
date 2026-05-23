@@ -1,0 +1,10 @@
+{
+  "name": "ccpm",
+  "private": true,
+  "workspaces": ["services/ccpkg-web"],
+  "scripts": {
+    "dev": "bun --filter ccpkg-web dev",
+    "build": "bun --filter ccpkg-web build",
+    "check": "bun --filter ccpkg-web check"
+  }
+}

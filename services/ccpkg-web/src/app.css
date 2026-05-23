@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+
+/* Dark mode is driven by a `.dark` class on <html>, toggled by the theme
+   switch and seeded before paint by the inline script in app.html. */
+@custom-variant dark (&:where(.dark, .dark *));

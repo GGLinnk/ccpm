@@ -1,0 +1,4 @@
+[install]
+# The isolated linker cannot create its symlinks without elevated
+# privileges on Windows; the hoisted linker keeps installs portable.
+linker = "hoisted"
