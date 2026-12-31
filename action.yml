@@ -24,8 +24,8 @@ runs:
     - name: Build and install ccpm
       shell: bash
       run: |
-        cargo install --locked --path "$GITHUB_ACTION_PATH/crates/ccpm-cli"
-        cargo install --locked --path "$GITHUB_ACTION_PATH/plugins/dkpm/dkpm-plugin"
+        cargo install --locked --path "$GITHUB_ACTION_PATH/rust/apps/ccpm-cli"
+        cargo install --locked --path "$GITHUB_ACTION_PATH/rust/plugins/dkpm/dkpm-plugin"
 
     - name: Install the devkitPro toolchain
       if: inputs.install-toolchain == 'true'

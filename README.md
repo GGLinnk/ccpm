@@ -34,7 +34,7 @@ ccpm builds from source with a recent stable Rust toolchain:
 ```sh
 git clone https://github.com/GGLinnk/ccpm.git
 cd ccpm
-cargo install --path crates/ccpm-cli
+cargo install --path rust/apps/ccpm-cli
 ```
 
 This installs the `ccpm` binary onto your `PATH`.

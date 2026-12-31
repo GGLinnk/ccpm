@@ -5,7 +5,7 @@
     "": {
       "name": "ccpm",
     },
-    "services/ccpkg-web": {
+    "typescript/apps/ccpkg-web": {
       "name": "ccpkg-web",
       "dependencies": {
         "@steeze-ui/heroicons": "^2.4.2",
@@ -227,7 +227,7 @@
 
     "axobject-query": ["axobject-query@4.1.0", "", {}, "sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ=="],
 
-    "ccpkg-web": ["ccpkg-web@workspace:services/ccpkg-web"],
+    "ccpkg-web": ["ccpkg-web@workspace:typescript/apps/ccpkg-web"],
 
     "chokidar": ["chokidar@4.0.3", "", { "dependencies": { "readdirp": "^4.0.1" } }, "sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA=="],
 

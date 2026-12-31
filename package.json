@@ -1,7 +1,7 @@
 {
   "name": "ccpm",
   "private": true,
-  "workspaces": ["services/ccpkg-web"],
+  "workspaces": ["typescript/apps/ccpkg-web"],
   "scripts": {
     "dev": "bun --filter ccpkg-web dev",
     "build": "bun --filter ccpkg-web build",

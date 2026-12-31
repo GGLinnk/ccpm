@@ -4,5 +4,5 @@ upstream
 ccpkg-data
 **/node_modules
 **/.env
-services/ccpkg-web/.svelte-kit
-services/ccpkg-web/build
+typescript/apps/ccpkg-web/.svelte-kit
+typescript/apps/ccpkg-web/build

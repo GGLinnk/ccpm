@@ -6,7 +6,7 @@
 
 Output:
   ./favicon.svg                                  (project root)
-  ./services/ccpkg-web/static/favicon.svg        (web app)
+  ./typescript/apps/ccpkg-web/static/favicon.svg (web app)
   ./icons/favicon-<size>.png                     (raster fallbacks)
 
 The SVG is a literal 64x64 pixel matrix. PNG sizes are rendered once at the
@@ -293,14 +293,14 @@ def main() -> None:
     svg = build_svg(GLYPHS)
     for target in (
         REPO_ROOT / "favicon.svg",
-        REPO_ROOT / "services" / "ccpkg-web" / "static" / "favicon.svg",
+        REPO_ROOT / "typescript" / "apps" / "ccpkg-web" / "static" / "favicon.svg",
     ):
         target.write_text(svg, encoding="utf-8")
         print(f"svg  {target.relative_to(REPO_ROOT)}")
 
     icons_dirs = [
         REPO_ROOT / "icons",
-        REPO_ROOT / "services" / "ccpkg-web" / "static" / "icons",
+        REPO_ROOT / "typescript" / "apps" / "ccpkg-web" / "static" / "icons",
     ]
     keep = {f"favicon-{s}.png" for s in PNG_SIZES}
     for d in icons_dirs:

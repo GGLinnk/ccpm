@@ -6,7 +6,7 @@ services:
     image: git.virtualworld.fr/gglinnk/ccpm-server:latest
     build:
       context: .
-      dockerfile: services/ccpkg-server/Dockerfile
+      dockerfile: rust/apps/ccpkg-server/Dockerfile
     command: ["serve", "--addr", "0.0.0.0:8080", "--data", "/data"]
     volumes:
       - ccpkg-data:/data
@@ -18,7 +18,7 @@ services:
     image: git.virtualworld.fr/gglinnk/ccpm-web:latest
     build:
       context: .
-      dockerfile: services/ccpkg-web/Dockerfile
+      dockerfile: typescript/apps/ccpkg-web/Dockerfile
     environment:
       CCPKG_SERVER: "http://ccpkg-server:8080"
     ports:
