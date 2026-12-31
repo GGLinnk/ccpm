@@ -8,4 +8,4 @@ mod resolver;
 pub use request::ResolveRequest;
 pub use resolution_plan::ResolutionPlan;
 pub use resolved_package::ResolvedPackage;
-pub(crate) use resolver::resolve;
+pub(crate) use resolver::{exact, resolve};

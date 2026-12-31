@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::db::SyncDb;
+use crate::db::{PackageDesc, SyncDb};
 use crate::error::{Error, Result};
 use crate::resolve::request::ResolveRequest;
 use crate::resolve::{ResolutionPlan, ResolvedPackage};
@@ -34,18 +34,36 @@ pub(crate) fn resolve(db: &SyncDb, request: &ResolveRequest) -> Result<Resolutio
     let packages = order
         .into_iter()
         .map(|name| {
-            let desc = db
-                .get(&name)
-                .expect("only indexed package names are visited");
-            ResolvedPackage {
-                name: desc.name.clone(),
-                version: desc.version.clone(),
-                file_name: desc.file_name.clone(),
-                sha256: desc.sha256.clone(),
-            }
+            planned(
+                db.get(&name)
+                    .expect("only indexed package names are visited"),
+            )
         })
         .collect();
     Ok(ResolutionPlan::new(packages, roots))
+}
+
+/// A plan of exactly the named packages, without what they depend on.
+pub(crate) fn exact(db: &SyncDb, names: &[String]) -> Result<ResolutionPlan> {
+    let packages = names
+        .iter()
+        .map(|name| {
+            db.get(name)
+                .map(planned)
+                .ok_or_else(|| Error::UnknownName { name: name.clone() })
+        })
+        .collect::<Result<_>>()?;
+    Ok(ResolutionPlan::new(packages, names.to_vec()))
+}
+
+/// What a plan holds of an indexed package.
+fn planned(desc: &PackageDesc) -> ResolvedPackage {
+    ResolvedPackage {
+        name: desc.name.clone(),
+        version: desc.version.clone(),
+        file_name: desc.file_name.clone(),
+        sha256: desc.sha256.clone(),
+    }
 }
 
 /// Depth-first post-order visit, emitting dependencies before the dependent.
@@ -67,7 +85,6 @@ fn visit(db: &SyncDb, name: &str, visited: &mut BTreeSet<String>, order: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::PackageDesc;
 
     fn desc(name: &str, groups: &[&str], depends: &[&str]) -> PackageDesc {
         PackageDesc {
@@ -108,6 +125,20 @@ mod tests {
         let db = SyncDb::from_descs([desc("a", &[], &["not-in-repo"])]);
         let plan = resolve(&db, &ResolveRequest::from_names(["a".to_owned()])).unwrap();
         assert_eq!(plan.len(), 1);
+    }
+
+    #[test]
+    fn an_exact_plan_holds_the_named_packages_and_nothing_they_depend_on() {
+        let db = SyncDb::from_descs([desc("a", &[], &["b"]), desc("b", &[], &[])]);
+
+        let plan = exact(&db, &["a".to_owned()]).unwrap();
+
+        let planned: Vec<_> = plan.packages().iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(planned, ["a"]);
+        assert!(matches!(
+            exact(&db, &["ghost".to_owned()]),
+            Err(Error::UnknownName { name }) if name == "ghost",
+        ));
     }
 
     #[test]

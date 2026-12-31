@@ -4,7 +4,7 @@ use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, ByteLimit, DEFAULT_DECOMPRESSED_LIMIT, H
 
 use crate::db::{PackageDesc, SyncDb};
 use crate::error::Result;
-use crate::install::{self, InstallLedger, InstallResult};
+use crate::install::{self, InstallLedger, InstallResult, InstalledPackage};
 use crate::prefix::InstallPrefix;
 use crate::repository::Repository;
 use crate::resolve::{self, ResolutionPlan, ResolveRequest};
@@ -77,6 +77,17 @@ impl PacmanClient {
         Ok(InstallLedger::load(&self.prefix)?.contains(name))
     }
 
+    /// The record of an installed package, none when it is not installed.
+    pub fn installed_package(&self, name: &str) -> Result<Option<InstalledPackage>> {
+        Ok(InstallLedger::load(&self.prefix)?.get(name).cloned())
+    }
+
+    /// Download, verify, and extract exactly the named packages, nothing they depend on.
+    pub fn install_exact(&mut self, names: &[String]) -> Result<Vec<InstallResult>> {
+        let plan = resolve::exact(&self.index, names)?;
+        self.install_plan(&plan)
+    }
+
     /// Resolve a request into a dependency-ordered installation plan.
     pub fn resolve(&self, request: &ResolveRequest) -> Result<ResolutionPlan> {
         resolve::resolve(&self.index, request)
@@ -90,11 +101,16 @@ impl PacmanClient {
     /// Resolve a request, then download, verify, and extract every package.
     pub fn ensure_installed(&mut self, request: &ResolveRequest) -> Result<Vec<InstallResult>> {
         let plan = self.resolve(request)?;
+        self.install_plan(&plan)
+    }
+
+    /// Download, verify, and extract every package of a plan.
+    fn install_plan(&self, plan: &ResolutionPlan) -> Result<Vec<InstallResult>> {
         let mut ledger = InstallLedger::load(&self.prefix)?;
         install::install(
             &self.http,
             &self.repositories,
-            &plan,
+            plan,
             &self.prefix,
             &mut ledger,
             self.decompressed_limit,
