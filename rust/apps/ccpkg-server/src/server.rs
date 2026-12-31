@@ -6,6 +6,11 @@ use ccpm_http::ByteLimit;
 use tiny_http::{Method, Request, Response, Server};
 
 use crate::auth::Tokens;
+use crate::constants::{
+    SECONDS_PER_MINUTE, STATUS_ACCEPTED, STATUS_BAD_REQUEST, STATUS_CONFLICT, STATUS_CREATED,
+    STATUS_INTERNAL_SERVER_ERROR, STATUS_NOT_FOUND, STATUS_OK, STATUS_PAYLOAD_TOO_LARGE,
+    STATUS_SERVICE_UNAVAILABLE, STATUS_TOO_MANY_REQUESTS, STATUS_UNAUTHORIZED,
+};
 use crate::error::{Error, Result};
 use crate::ops::{self, PublishOutcome};
 use crate::schedule::{ManualOutcome, MirrorService};
@@ -70,26 +75,35 @@ fn handle(
         (Method::Get, ["archives", name, file]) => serve_archive(storage, name, file),
         (Method::Get, ["api", "v1", "packages"]) => list_packages(storage),
         (Method::Get, ["api", "v1", "packages", name]) => package_records(storage, name),
-        (Method::Get, ["health"]) => Ok(status(200, "ok")),
+        (Method::Get, ["health"]) => Ok(status(STATUS_OK, "ok")),
         (Method::Put, ["api", "v1", "publish"]) => {
             if authorized(request, tokens) {
                 handle_publish(request, storage, publish_limit)
             } else {
-                Ok(status(401, "a valid API token is required to publish"))
+                Ok(status(
+                    STATUS_UNAUTHORIZED,
+                    "a valid API token is required to publish",
+                ))
             }
         }
         (Method::Post, ["api", "v1", "yank", name, version]) => {
             if authorized(request, tokens) {
                 handle_yank(storage, name, version, true)
             } else {
-                Ok(status(401, "a valid API token is required to yank"))
+                Ok(status(
+                    STATUS_UNAUTHORIZED,
+                    "a valid API token is required to yank",
+                ))
             }
         }
         (Method::Post, ["api", "v1", "unyank", name, version]) => {
             if authorized(request, tokens) {
                 handle_yank(storage, name, version, false)
             } else {
-                Ok(status(401, "a valid API token is required to unyank"))
+                Ok(status(
+                    STATUS_UNAUTHORIZED,
+                    "a valid API token is required to unyank",
+                ))
             }
         }
         (Method::Post, ["api", "v1", "mirror"]) if mirror.manual_enabled() => {
@@ -97,12 +111,12 @@ fn handle(
                 Ok(handle_manual_refresh(mirror))
             } else {
                 Ok(status(
-                    401,
+                    STATUS_UNAUTHORIZED,
                     "a valid API token is required to refresh the mirror",
                 ))
             }
         }
-        _ => Ok(status(404, "not found")),
+        _ => Ok(status(STATUS_NOT_FOUND, "not found")),
     };
     into_response(result)
 }
@@ -116,7 +130,7 @@ fn into_response(result: Result<Response<Body>>) -> Response<Body> {
         Ok(response) => response,
         Err(error) => {
             tracing::error!(error = ?error, "request handler failed");
-            status(500, "internal server error")
+            status(STATUS_INTERNAL_SERVER_ERROR, "internal server error")
         }
     }
 }
@@ -134,14 +148,14 @@ fn authorized(request: &Request, tokens: &Tokens) -> bool {
 /// Serve a package's sparse-index file; the package name is the last segment.
 fn serve_index(storage: &Storage, segments: &[&str]) -> Result<Response<Body>> {
     let Some(name) = segments.last() else {
-        return Ok(status(404, "not found"));
+        return Ok(status(STATUS_NOT_FOUND, "not found"));
     };
     if let Err(refused) = check_package_name("package name", name) {
         return Ok(bad_request(&refused));
     }
     match storage.read_index_raw(name)? {
         Some(text) => Ok(Response::from_data(text.into_bytes())),
-        None => Ok(status(404, "not found")),
+        None => Ok(status(STATUS_NOT_FOUND, "not found")),
     }
 }
 
@@ -151,14 +165,14 @@ fn serve_archive(storage: &Storage, name: &str, file: &str) -> Result<Response<B
         .strip_prefix(&format!("{name}-"))
         .and_then(|rest| rest.strip_suffix(".tar.zst"));
     let Some(version) = version else {
-        return Ok(status(404, "not found"));
+        return Ok(status(STATUS_NOT_FOUND, "not found"));
     };
     if let Err(refused) = check_release(name, version) {
         return Ok(bad_request(&refused));
     }
     match storage.read_archive(name, version)? {
         Some(bytes) => Ok(Response::from_data(bytes)),
-        None => Ok(status(404, "not found")),
+        None => Ok(status(STATUS_NOT_FOUND, "not found")),
     }
 }
 
@@ -180,18 +194,23 @@ fn handle_publish(
     let mut bounded = request.as_reader().take(limit.bytes().saturating_add(1));
     if let Err(error) = bounded.read_to_end(&mut body) {
         tracing::warn!(error = %error, "could not read a publish body");
-        return Ok(status(400, "could not read the request body"));
+        return Ok(status(
+            STATUS_BAD_REQUEST,
+            "could not read the request body",
+        ));
     }
     if exceeds(body.len(), limit) {
         discard_rest(request);
         return Ok(too_large(limit));
     }
     Ok(match ops::publish(storage, &body)? {
-        PublishOutcome::Published => status(201, "published"),
-        PublishOutcome::AlreadyExists => status(409, "that version is already published"),
+        PublishOutcome::Published => status(STATUS_CREATED, "published"),
+        PublishOutcome::AlreadyExists => {
+            status(STATUS_CONFLICT, "that version is already published")
+        }
         PublishOutcome::Rejected(rejection) => {
             tracing::info!(error = ?rejection, "publish refused");
-            status(400, &rejection.to_string())
+            status(STATUS_BAD_REQUEST, &rejection.to_string())
         }
     })
 }
@@ -211,7 +230,10 @@ fn discard_rest(request: &mut Request) {
 /// The answer to a publish request larger than `limit`.
 fn too_large(limit: ByteLimit) -> Response<Body> {
     tracing::warn!(%limit, "publish refused: the body exceeds the limit");
-    status(413, &format!("the publish body exceeds {limit}"))
+    status(
+        STATUS_PAYLOAD_TOO_LARGE,
+        &format!("the publish body exceeds {limit}"),
+    )
 }
 
 /// Apply a yank or unyank.
@@ -225,24 +247,29 @@ fn handle_yank(
         return Ok(bad_request(&refused));
     }
     Ok(match storage.set_yank(name, version, yanked)? {
-        YankOutcome::Done => status(200, if yanked { "yanked" } else { "unyanked" }),
-        YankOutcome::NotFound => status(404, "no such published version"),
+        YankOutcome::Done => status(STATUS_OK, if yanked { "yanked" } else { "unyanked" }),
+        YankOutcome::NotFound => status(STATUS_NOT_FOUND, "no such published version"),
     })
 }
 
 /// Schedule a manual mirror refresh, honoring the once-an-hour cooldown.
 fn handle_manual_refresh(mirror: &MirrorService) -> Response<Body> {
     match mirror.request_manual() {
-        ManualOutcome::Scheduled => status(202, "mirror refresh scheduled"),
-        ManualOutcome::AlreadyRunning => status(409, "a mirror refresh is already in progress"),
+        ManualOutcome::Scheduled => status(STATUS_ACCEPTED, "mirror refresh scheduled"),
+        ManualOutcome::AlreadyRunning => {
+            status(STATUS_CONFLICT, "a mirror refresh is already in progress")
+        }
         ManualOutcome::WorkerStopped => {
             tracing::error!("the mirror worker has stopped");
-            status(503, "the mirror refresh is unavailable")
+            status(
+                STATUS_SERVICE_UNAVAILABLE,
+                "the mirror refresh is unavailable",
+            )
         }
         ManualOutcome::TooSoon { retry_after } => {
-            let minutes = retry_after.as_secs().div_ceil(60);
+            let minutes = retry_after.as_secs().div_ceil(SECONDS_PER_MINUTE);
             status(
-                429,
+                STATUS_TOO_MANY_REQUESTS,
                 &format!(
                     "manual refresh is limited to once an hour; try again in {minutes} minute(s)"
                 ),
@@ -282,7 +309,7 @@ fn check_release(name: &str, version: &str) -> core::result::Result<(), InputErr
 /// The answer to a request naming something the registry cannot hold.
 fn bad_request(refused: &InputError) -> Response<Body> {
     tracing::info!(error = ?refused, "request refused");
-    status(400, &refused.to_string())
+    status(STATUS_BAD_REQUEST, &refused.to_string())
 }
 
 /// A plain-text response with an HTTP status code.

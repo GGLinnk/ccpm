@@ -4,6 +4,7 @@
 //! authenticated publishes and yanks.
 
 mod auth;
+mod constants;
 mod decompression_args;
 mod defaults;
 mod error;
