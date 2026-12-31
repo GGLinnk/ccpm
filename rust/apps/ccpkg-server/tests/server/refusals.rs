@@ -64,6 +64,17 @@ fn a_name_the_registry_cannot_serve_is_refused_on_every_route() {
 }
 
 #[test]
+fn the_index_never_serves_a_file_outside_it() {
+    let registry = Registry::serve(&[], &[]);
+    for path in ["/index/..\\tokens", "/index/a/..\\..\\tokens"] {
+        let (status, body) = registry.get(path);
+
+        assert!(!body.contains(TOKEN), "{path} answered {status} {body:?}");
+        assert_eq!(status, 400, "{path}");
+    }
+}
+
+#[test]
 fn a_version_no_file_can_be_named_by_is_refused() {
     let registry = Registry::serve(&[], &[]);
     let long = "1".repeat(65);
