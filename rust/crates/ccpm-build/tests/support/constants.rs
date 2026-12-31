@@ -8,3 +8,6 @@ pub const SYSTEM_INCLUDE: &str = "sysroot/include";
 
 /// What an interrupted mock tool leaves in its output.
 pub const PARTIAL_OUTPUT: &str = "partial";
+
+/// The registry packages the mock package backend resolves.
+pub const REGISTRY_PACKAGES: [&str; 3] = ["switch-curl", "switch-deko3d", "switch-zlib"];

@@ -3,6 +3,8 @@
 use ccpm_backend::{PackageBackend, PackageMeta, Result as BackendResult};
 use ccpm_core::BackendKind;
 
+use super::REGISTRY_PACKAGES;
+
 /// A package backend resolving a fixed set of packages, all installed.
 pub(super) struct MockPackage;
 
@@ -17,7 +19,7 @@ impl PackageBackend for MockPackage {
         Ok(Vec::new())
     }
     fn resolved_meta(&self, name: &str) -> BackendResult<Option<PackageMeta>> {
-        Ok((name == "switch-deko3d").then(|| PackageMeta {
+        Ok(REGISTRY_PACKAGES.contains(&name).then(|| PackageMeta {
             name: name.to_owned(),
             version: "0.5.0-1".to_owned(),
             checksum: None,

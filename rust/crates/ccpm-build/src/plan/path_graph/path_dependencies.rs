@@ -130,6 +130,7 @@ impl PathWalk<'_> {
                 package,
                 directory: directory.clone(),
                 library: dependency_manifest.lib.clone(),
+                declared: dependency_manifest.dependencies_for(self.target),
                 dependencies: Vec::new(),
             });
             self.packages[index].dependencies = self.visit(&dependency_manifest, &directory)?;

@@ -80,6 +80,11 @@ impl BuildBackend for MockBuild {
                 .iter()
                 .map(|archive| format!("archive:{}", archive.display())),
         );
+        lines.extend(
+            spec.libraries
+                .iter()
+                .map(|library| format!("library:{library}")),
+        );
         fs::write(&spec.output, lines.join("\n")).unwrap();
         Ok(spec.output.clone())
     }

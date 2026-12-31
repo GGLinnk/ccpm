@@ -11,6 +11,6 @@ mod mock_toolchain;
 mod project;
 mod stage;
 
-pub use constants::{COMPILE_ERROR, PARTIAL_OUTPUT, SYSTEM_INCLUDE};
+pub use constants::{COMPILE_ERROR, PARTIAL_OUTPUT, REGISTRY_PACKAGES, SYSTEM_INCLUDE};
 pub use project::{Project, file_name};
 pub use stage::Stage;

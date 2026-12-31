@@ -66,6 +66,16 @@ fn linked_objects(project: &Project) -> Vec<String> {
         .collect()
 }
 
+/// The library names the last link received, in link order.
+fn linked_libraries(project: &Project) -> Vec<String> {
+    project
+        .output_lines("demoapp.elf")
+        .iter()
+        .filter_map(|line| line.strip_prefix("library:"))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Two libraries in `first` and `second` that declare the given package names.
 fn two_declared_names(first: &str, second: &str) -> Project {
     let project = Project::new();
@@ -572,6 +582,39 @@ fn a_failed_unit_does_not_discard_the_other_units() {
     let rebuild = project.build().unwrap();
 
     assert_eq!(rebuild.compiled, 1);
+}
+
+#[test]
+fn the_registry_libraries_of_every_package_are_linked_after_those_of_their_users() {
+    let project = Project::new();
+    project.application(
+        "switch-deko3d = { links = \"deko3d\" }\ndisplaylib = { path = \"displaylib\" }\n",
+    );
+    project.library(
+        "displaylib",
+        "\n[dependencies]\nswitch-curl = { links = \"curl\" }\nnet = { path = \"../net\" }\n",
+    );
+    project.library("net", "\n[dependencies]\nswitch-zlib = { links = \"z\" }\n");
+
+    project.build().unwrap();
+
+    assert_eq!(linked_libraries(&project), ["deko3d", "curl", "z"]);
+}
+
+#[test]
+fn a_library_keeps_its_link_order_beside_a_name_the_application_also_declares() {
+    let project = Project::new();
+    project
+        .application("switch-zlib = { links = \"z\" }\ndisplaylib = { path = \"displaylib\" }\n");
+    project.library(
+        "displaylib",
+        "\n[dependencies]\nswitch-curl = { links = \"curl\" }\nswitch-zlib = { links = \"z\" }\n",
+    );
+
+    project.build().unwrap();
+
+    // `curl` needs `z`, which a static linker only finds after it.
+    assert_eq!(linked_libraries(&project), ["z", "curl", "z"]);
 }
 
 #[test]

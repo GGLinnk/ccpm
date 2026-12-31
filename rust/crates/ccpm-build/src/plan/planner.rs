@@ -101,7 +101,13 @@ impl<'a> Planner<'a> {
         objects.extend(self.add_data(&package.name, &package.build, root)?);
 
         let executable = self.settings.layout.elf(&package.name);
-        let registry_links = registry_link_names(&manifest.dependencies_for(self.settings.target));
+        // The application's names, then each library's, users before what they depend on.
+        // A name repeats for each package declaring it, which keeps every package's own order.
+        let mut registry_links =
+            registry_link_names(&manifest.dependencies_for(self.settings.target));
+        for &index in &dependencies.link_order {
+            registry_links.extend(registry_link_names(&dependencies.packages[index].declared));
+        }
         let spec = self.link_spec(
             executable.clone(),
             &registry_links,
@@ -315,7 +321,7 @@ fn compose_metadata(package: &Package) -> AppMetadata {
     }
 }
 
-/// The linker library names contributed by direct registry dependencies.
+/// The linker library names of the registry dependencies one manifest declares.
 ///
 /// Each uses its explicit `links` name when declared, falling back to the full
 /// package name. A package whose name differs from its library (devkitPro's
