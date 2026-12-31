@@ -4,12 +4,14 @@
 //! authenticated publishes and yanks.
 
 mod auth;
+mod defaults;
 mod error;
 mod mirror;
 mod ops;
 mod schedule;
 mod server;
 mod storage;
+mod validate;
 
 use std::path::PathBuf;
 

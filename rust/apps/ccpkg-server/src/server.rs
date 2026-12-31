@@ -9,6 +9,7 @@ use crate::error::{Error, Result};
 use crate::ops::{self, PublishOutcome};
 use crate::schedule::{ManualOutcome, MirrorService};
 use crate::storage::{Storage, YankOutcome};
+use crate::validate::{InputError, check_package_name, check_stored_version};
 
 /// The body type every response carries.
 type Body = Cursor<Vec<u8>>;
@@ -120,6 +121,9 @@ fn serve_index(storage: &Storage, segments: &[&str]) -> Result<Response<Body>> {
     let Some(name) = segments.last() else {
         return Ok(status(404, "not found"));
     };
+    if let Err(refused) = check_package_name("package name", name) {
+        return Ok(bad_request(&refused));
+    }
     match storage.read_index_raw(name)? {
         Some(text) => Ok(Response::from_data(text.into_bytes())),
         None => Ok(status(404, "not found")),
@@ -134,6 +138,9 @@ fn serve_archive(storage: &Storage, name: &str, file: &str) -> Result<Response<B
     let Some(version) = version else {
         return Ok(status(404, "not found"));
     };
+    if let Err(refused) = check_release(name, version) {
+        return Ok(bad_request(&refused));
+    }
     match storage.read_archive(name, version)? {
         Some(bytes) => Ok(Response::from_data(bytes)),
         None => Ok(status(404, "not found")),
@@ -149,7 +156,10 @@ fn handle_publish(request: &mut Request, storage: &Storage) -> Result<Response<B
     Ok(match ops::publish(storage, &body)? {
         PublishOutcome::Published => status(201, "published"),
         PublishOutcome::AlreadyExists => status(409, "that version is already published"),
-        PublishOutcome::Malformed(detail) => status(400, &detail),
+        PublishOutcome::Rejected(rejection) => {
+            tracing::info!(error = ?rejection, "publish refused");
+            status(400, &rejection.to_string())
+        }
     })
 }
 
@@ -160,6 +170,9 @@ fn handle_yank(
     version: &str,
     yanked: bool,
 ) -> Result<Response<Body>> {
+    if let Err(refused) = check_release(name, version) {
+        return Ok(bad_request(&refused));
+    }
     Ok(match storage.set_yank(name, version, yanked)? {
         YankOutcome::Done => status(200, if yanked { "yanked" } else { "unyanked" }),
         YankOutcome::NotFound => status(404, "no such published version"),
@@ -190,6 +203,9 @@ fn list_packages(storage: &Storage) -> Result<Response<Body>> {
 
 /// Serve a package's published version records as a JSON array.
 fn package_records(storage: &Storage, name: &str) -> Result<Response<Body>> {
+    if let Err(refused) = check_package_name("package name", name) {
+        return Ok(bad_request(&refused));
+    }
     Ok(json_response(&storage.read_index(name)?))
 }
 
@@ -200,6 +216,18 @@ fn json_response<T: serde::Serialize>(value: &T) -> Response<Body> {
         tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
             .expect("a valid header");
     Response::from_string(body).with_header(content_type)
+}
+
+/// Refuse a name and version that cannot designate a stored release.
+fn check_release(name: &str, version: &str) -> core::result::Result<(), InputError> {
+    check_package_name("package name", name)?;
+    check_stored_version(version)
+}
+
+/// The answer to a request naming something the registry cannot hold.
+fn bad_request(refused: &InputError) -> Response<Body> {
+    tracing::info!(error = ?refused, "request refused");
+    status(400, &refused.to_string())
 }
 
 /// A plain-text response with an HTTP status code.

@@ -187,6 +187,7 @@ dependencies = [
  "ccpm-logging",
  "ccpm-pacman",
  "clap",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
