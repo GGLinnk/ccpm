@@ -1,8 +1,10 @@
 //! The `ccpm.lock` lockfile schema.
 
 mod locked_package;
+mod locked_source;
 
-pub use locked_package::{LockedPackage, LockedSource};
+pub use locked_package::LockedPackage;
+pub use locked_source::LockedSource;
 
 use std::path::Path;
 

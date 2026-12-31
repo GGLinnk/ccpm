@@ -1,8 +1,8 @@
 //! A `[dependencies]` entry.
 
-use std::path::PathBuf;
-
 use serde::{Deserialize, Serialize};
+
+use crate::manifest::{GitDependency, PathDependency, RegistryDependency};
 
 /// One dependency declaration.
 ///
@@ -21,46 +21,6 @@ pub enum Dependency {
     Path(PathDependency),
     /// A package resolved through a provider/registry by its full name.
     Registry(RegistryDependency),
-}
-
-/// The detailed form of a provider/registry package dependency.
-///
-/// The package name is the dependency's table key; this table only carries
-/// the source-specific extras.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct RegistryDependency {
-    /// The version requirement, in the source's requirement syntax (`>=1.3`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// The linker library name, when it differs from the package name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<String>,
-}
-
-/// A dependency fetched from a git repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct GitDependency {
-    /// The repository URL.
-    pub git: String,
-    /// The branch, tag, or commit to check out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rev: Option<String>,
-    /// The linker library name, when the dependency links one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<String>,
-}
-
-/// A dependency at a local filesystem path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct PathDependency {
-    /// The path to the dependency, relative to the manifest.
-    pub path: PathBuf,
-    /// The linker library name, when the dependency links one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<String>,
 }
 
 impl Dependency {
@@ -92,6 +52,8 @@ impl Dependency {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]

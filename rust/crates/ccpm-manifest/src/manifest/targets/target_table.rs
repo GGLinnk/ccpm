@@ -8,61 +8,15 @@
 
 use std::collections::BTreeMap;
 
-use ccpm_core::{BackendKind, Target};
+use ccpm_core::Target;
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::dependency::Dependency;
+use crate::manifest::TargetSpec;
 
 /// `[targets]`: every platform the project builds for, mapped to its spec.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Targets(pub BTreeMap<Target, TargetSpec>);
-
-/// One target's spec: a bare backend list, or a table with more settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum TargetSpec {
-    /// Shorthand: `switch = ["dkpm"]`.
-    Backends(Vec<BackendSelector>),
-    /// Detailed: `[targets.linux] backends = [...]`, `default = true`.
-    Detailed(TargetConfig),
-}
-
-/// The detailed form of a target spec.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct TargetConfig {
-    /// Backends that can build this target, in preference order.
-    pub backends: Vec<BackendSelector>,
-    /// Whether this target is built when none is named on the command line.
-    #[serde(default)]
-    pub default: bool,
-    /// Whether this target may be built at all.
-    #[serde(default = "enabled_default")]
-    pub enabled: bool,
-    /// Dependencies that add to or override the global `[dependencies]` table
-    /// when building this target.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub dependencies: BTreeMap<String, Dependency>,
-}
-
-/// A backend choice within a target: a bare name, or a table of options.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum BackendSelector {
-    /// Shorthand: `"gcc"`.
-    Name(BackendKind),
-    /// Detailed: `{ name = "gcc", ... }`.
-    Detailed(BackendOptions),
-}
-
-/// The detailed form of a backend selector, open to per-backend options.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct BackendOptions {
-    /// The backend plugin name.
-    pub name: BackendKind,
-}
 
 impl Targets {
     /// Whether any target is declared.
@@ -101,69 +55,10 @@ impl Targets {
     }
 }
 
-impl TargetSpec {
-    /// The backends that can build this target, in preference order.
-    pub fn backends(&self) -> &[BackendSelector] {
-        match self {
-            TargetSpec::Backends(backends) => backends,
-            TargetSpec::Detailed(config) => &config.backends,
-        }
-    }
-
-    /// Whether this target is the default build target.
-    pub fn is_default(&self) -> bool {
-        matches!(self, TargetSpec::Detailed(config) if config.default)
-    }
-
-    /// Whether this target may be built.
-    pub fn is_enabled(&self) -> bool {
-        match self {
-            TargetSpec::Backends(_) => true,
-            TargetSpec::Detailed(config) => config.enabled,
-        }
-    }
-
-    /// The target's dependency overlay, when declared in the detailed form.
-    ///
-    /// The shorthand backend-list form carries no overlay.
-    pub fn dependencies(&self) -> Option<&BTreeMap<String, Dependency>> {
-        match self {
-            TargetSpec::Backends(_) => None,
-            TargetSpec::Detailed(config) => Some(&config.dependencies),
-        }
-    }
-
-    /// The preferred backend: the one named by `override_name` if it is among
-    /// the candidates, otherwise the first candidate.
-    pub fn select_backend(&self, override_name: Option<&BackendKind>) -> Option<&BackendKind> {
-        let candidates = self.backends();
-        if let Some(name) = override_name {
-            return candidates
-                .iter()
-                .map(BackendSelector::name)
-                .find(|candidate| *candidate == name);
-        }
-        candidates.first().map(BackendSelector::name)
-    }
-}
-
-impl BackendSelector {
-    /// The backend plugin name.
-    pub fn name(&self) -> &BackendKind {
-        match self {
-            BackendSelector::Name(name) => name,
-            BackendSelector::Detailed(options) => &options.name,
-        }
-    }
-}
-
-/// A target is enabled unless the manifest explicitly disables it.
-fn enabled_default() -> bool {
-    true
-}
-
 #[cfg(test)]
 mod tests {
+    use ccpm_core::BackendKind;
+
     use super::*;
 
     fn targets(text: &str) -> Targets {
