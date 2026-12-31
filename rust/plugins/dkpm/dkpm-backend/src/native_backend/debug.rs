@@ -40,7 +40,7 @@ impl DebugBackend for NativeDebugBackend {
 
     fn deploy(&self, nro: &Path, host: Option<&str>) -> Result<()> {
         let mut runs = ToolRuns::default();
-        runs.run(&mut self.deploy_command(nro, host), "nxlink")?;
+        runs.run(&mut self.deploy_command(nro, host))?;
         // A deployment answers with no file that could carry what it reported.
         for diagnostic in runs.into_diagnostics() {
             tracing::warn!("{diagnostic}");

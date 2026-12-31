@@ -102,26 +102,20 @@ impl BuildBackend for NativeBuildBackend {
 
     fn compile(&self, unit: &CompileUnit) -> Result<BuiltFile> {
         let mut runs = ToolRuns::default();
-        runs.run(&mut self.compile_command(unit), "aarch64-none-elf-gcc")?;
+        runs.run(&mut self.compile_command(unit))?;
         Ok(runs.built(&unit.object))
     }
 
     fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<BuiltFile> {
         remove_if_present(output)?;
         let mut runs = ToolRuns::default();
-        runs.run(
-            &mut self.archive_command(objects, output),
-            "aarch64-none-elf-gcc-ar",
-        )?;
+        runs.run(&mut self.archive_command(objects, output))?;
         Ok(runs.built(output))
     }
 
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<BuiltFile> {
         let mut runs = ToolRuns::default();
-        runs.run(
-            &mut self.link_command(objects, spec),
-            "aarch64-none-elf-gcc",
-        )?;
+        runs.run(&mut self.link_command(objects, spec))?;
         Ok(runs.built(&spec.output))
     }
 
@@ -132,15 +126,12 @@ impl BuildBackend for NativeBuildBackend {
         let mut bin2s = Command::new(self.devkitpro.tool("bin2s"));
         bin2s.arg(data_file);
         self.devkitpro.apply_env(&mut bin2s);
-        let assembly = runs.capture(&mut bin2s, "bin2s")?;
+        let assembly = runs.capture(&mut bin2s)?;
         std::fs::write(&assembly_path, assembly).map_err(|source| Error::Io {
             source: Box::new(source),
         })?;
 
-        runs.run(
-            &mut self.assemble_command(&assembly_path, object),
-            "aarch64-none-elf-gcc",
-        )?;
+        runs.run(&mut self.assemble_command(&assembly_path, object))?;
         Ok(runs.built(object))
     }
 }
@@ -244,6 +235,59 @@ mod tests {
 
         let args = args(&command);
         assert_eq!(args, ["-c", "obj/a.b.bin-1.s", "-o", "obj/a.b.bin-1.o"]);
+    }
+
+    /// Put a program where the cross tool `name` is looked for, which fails on its arguments.
+    fn failing_tool(backend: &NativeBuildBackend, name: &str) {
+        let path = backend.target.tool(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // This test program, which knows none of a compiler's options.
+        std::fs::copy(std::env::current_exe().unwrap(), path).unwrap();
+    }
+
+    /// The tool a failed step names.
+    fn named_tool(result: Result<BuiltFile>) -> String {
+        match result {
+            Err(Error::ToolFailed { tool, .. }) => tool,
+            other => panic!("expected a failed tool, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_failure_names_the_compiler_that_ran() {
+        let (_temp, backend) = backend();
+        for name in ["gcc", "g++"] {
+            failing_tool(&backend, name);
+        }
+        let unit = |language| CompileUnit {
+            source: "main".into(),
+            object: "main.o".into(),
+            language,
+            include_dirs: Vec::new(),
+            defines: Vec::new(),
+            flags: Vec::new(),
+        };
+        let cxx_link = LinkSpec {
+            output: "app.elf".into(),
+            library_dirs: Vec::new(),
+            libraries: Vec::new(),
+            archives: Vec::new(),
+            flags: Vec::new(),
+            link_with_cxx: true,
+        };
+
+        assert_eq!(
+            named_tool(backend.compile(&unit(CompileLanguage::C))),
+            "aarch64-none-elf-gcc"
+        );
+        assert_eq!(
+            named_tool(backend.compile(&unit(CompileLanguage::Cpp))),
+            "aarch64-none-elf-g++"
+        );
+        assert_eq!(
+            named_tool(backend.link(&[], &cxx_link)),
+            "aarch64-none-elf-g++"
+        );
     }
 
     #[test]

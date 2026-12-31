@@ -83,13 +83,13 @@ impl PackagingBackend for NativePackagingBackend {
         let mut runs = ToolRuns::default();
         // Write the NACP metadata blob.
         let nacp = Self::intermediate(request, "nacp");
-        runs.run(&mut self.nacp_command(&request.metadata, &nacp), "nacptool")?;
+        runs.run(&mut self.nacp_command(&request.metadata, &nacp))?;
 
         // Build the romfs image when the package ships a bundle directory.
         let romfs = match &request.bundle_dir {
             Some(bundle_dir) => {
                 let image = Self::intermediate(request, "romfs");
-                runs.run(&mut self.romfs_command(bundle_dir, &image), "build_romfs")?;
+                runs.run(&mut self.romfs_command(bundle_dir, &image))?;
                 Some(image)
             }
             None => None,
@@ -101,16 +101,13 @@ impl PackagingBackend for NativePackagingBackend {
             .clone()
             .unwrap_or_else(|| SwitchTarget::new(&self.devkitpro).default_icon());
         let artifact = Self::intermediate(request, "nro");
-        runs.run(
-            &mut self.nro_command(
-                &request.executable,
-                &artifact,
-                &icon,
-                &nacp,
-                romfs.as_deref(),
-            ),
-            "elf2nro",
-        )?;
+        runs.run(&mut self.nro_command(
+            &request.executable,
+            &artifact,
+            &icon,
+            &nacp,
+            romfs.as_deref(),
+        ))?;
         Ok(runs.built(artifact))
     }
 }
