@@ -1,6 +1,7 @@
 //! A plugin that answers the handshake and the toolchain query, for the tests of `ccpm`.
 //!
 //! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain.
+//! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
 
 use std::env;
 use std::io;
@@ -17,7 +18,7 @@ fn main() -> Result<(), Error> {
     write_message(
         &mut output,
         &Ready {
-            protocol_version: PROTOCOL_VERSION,
+            protocol_version: spoken_protocol(),
             name: "fake".to_owned(),
             version: "0.0.0".to_owned(),
             targets: Vec::new(),
@@ -33,6 +34,14 @@ fn main() -> Result<(), Error> {
         let response: Response = Err(toolchain_refusal());
         write_message(&mut output, &response)?;
     }
+}
+
+/// The protocol version the handshake declares.
+fn spoken_protocol() -> u32 {
+    env::var("FAKE_PLUGIN_PROTOCOL")
+        .ok()
+        .and_then(|version| version.parse().ok())
+        .unwrap_or(PROTOCOL_VERSION)
 }
 
 /// The error answering the toolchain query.

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
+use ccpm_plugin_protocol::PROTOCOL_VERSION;
 use tempfile::TempDir;
 
 /// A token no output may carry.
@@ -259,6 +260,28 @@ fn toolchain_status_reports_a_plugin_without_a_toolchain() {
     let printed = printed(&output);
     assert!(output.status.success(), "{printed}");
     assert!(printed.contains("toolchain is not installed"), "{printed}");
+}
+
+#[test]
+fn an_installed_plugin_of_the_previous_protocol_is_refused_with_what_to_do() {
+    let home = Home::new();
+    home.install_fake_plugin();
+    let previous = PROTOCOL_VERSION - 1;
+
+    let output = home.run(
+        &["toolchain", "--backend", "fake", "status"],
+        &[("FAKE_PLUGIN_PROTOCOL", &previous.to_string())],
+        "",
+    );
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    let versions = format!("plugin speaks protocol v{previous}, host speaks v{PROTOCOL_VERSION}");
+    assert!(printed.contains(&versions), "{printed}");
+    assert!(
+        printed.contains("install ccpm and the plugin from the same release"),
+        "{printed}"
+    );
 }
 
 #[test]
