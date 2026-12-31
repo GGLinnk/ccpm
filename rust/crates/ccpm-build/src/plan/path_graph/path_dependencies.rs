@@ -48,23 +48,26 @@ impl PathDependencies {
     ///
     /// Its own come first, then those of the packages it depends on, transitively.
     /// A package it does not depend on exports nothing to it.
+    /// The order follows its declarations, so every consumer of the package plans the same one.
     pub(in crate::plan) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
         self.exports_of(std::iter::once(index).chain(reached))
     }
 
     /// Indices of every package one package depends on, transitively.
-    fn reached_from(&self, index: usize) -> BTreeSet<usize> {
-        let mut reached = BTreeSet::new();
-        let mut pending = vec![index];
+    ///
+    /// Each comes before what it declares, and declarations are followed in their order.
+    fn reached_from(&self, index: usize) -> Vec<usize> {
+        let mut reached = Vec::new();
+        let mut seen = BTreeSet::from([index]);
+        let declared = |of: usize| self.packages[of].dependencies.iter().rev().copied();
+        let mut pending: Vec<usize> = declared(index).collect();
         while let Some(current) = pending.pop() {
-            for &dependency in &self.packages[current].dependencies {
-                if reached.insert(dependency) {
-                    pending.push(dependency);
-                }
+            if seen.insert(current) {
+                reached.push(current);
+                pending.extend(declared(current));
             }
         }
-        reached.remove(&index);
         reached
     }
 
@@ -207,6 +210,30 @@ mod tests {
         assert_eq!(includes.len(), 2, "{includes:?}");
         assert!(includes[0].ends_with("beta/include"));
         assert!(includes[1].ends_with("delta/include"));
+    }
+
+    #[test]
+    fn a_package_searches_its_dependencies_in_one_order_for_every_consumer() {
+        let root = TempDir::new().unwrap();
+        library(root.path(), "alpha", &[]);
+        library(root.path(), "omega", &[]);
+        library(root.path(), "shared", &["alpha", "omega"]);
+        // Sorts before `shared`, so this consumer walks `omega` ahead of `alpha`.
+        library(root.path(), "first", &["omega"]);
+        let searched_by_shared = |consumer: &[&str]| {
+            let dependencies = walk(root.path(), consumer).unwrap();
+            let shared = dependencies
+                .packages
+                .iter()
+                .position(|package| package.package.name == "shared")
+                .unwrap();
+            dependencies.include_dirs_for(shared)
+        };
+
+        assert_eq!(
+            searched_by_shared(&["shared"]),
+            searched_by_shared(&["first", "shared"]),
+        );
     }
 
     #[test]
