@@ -2,10 +2,13 @@ import { registryUrl } from './address.js';
 import { RegistryPayloadError } from './errors/payload.js';
 import { RegistryStatusError } from './errors/status.js';
 import { RegistryUnreachableError } from './errors/unreachable.js';
-import type { PackageRecord } from './package-record.js';
-import type { PackageSummary } from './package-summary.js';
+import { readPackageRecord, type PackageRecord } from './package-record.js';
+import { readPackageSummary, type PackageSummary } from './package-summary.js';
+import { MAX_PACKAGE_NAME_LENGTH } from './payload/limits.js';
+import { readList } from './payload/read-list.js';
 
-const getJson = async <Payload>(path: string): Promise<Payload> => {
+/** The JSON the registry answers a path with, unchecked. */
+const getJson = async (path: string): Promise<unknown> => {
 	let response: Response;
 	try {
 		response = await fetch(`${registryUrl()}${path}`);
@@ -14,7 +17,7 @@ const getJson = async <Payload>(path: string): Promise<Payload> => {
 	}
 	if (!response.ok) throw new RegistryStatusError(path, response.status);
 	try {
-		return (await response.json()) as Payload;
+		return await response.json();
 	} catch (cause) {
 		throw new RegistryPayloadError(path, cause);
 	}
@@ -50,16 +53,10 @@ export const isRegistryOnline = async (): Promise<boolean> => {
 	}
 };
 
-/**
- * Every package known to the registry, sorted by name.
- * @remarks
- * The registry lists bare names, or summaries that also carry an origin.
- */
+/** Every package known to the registry, sorted by name. */
 export const fetchPackages = async (): Promise<PackageSummary[]> => {
-	const entries = await getJson<Array<string | PackageSummary>>('/api/v1/packages');
-	const summaries: PackageSummary[] = entries.map((entry) =>
-		typeof entry === 'string' ? { name: entry } : entry
-	);
+	const path = '/api/v1/packages';
+	const summaries = readList(path, await getJson(path), readPackageSummary);
 	return summaries.sort((left, right) => left.name.localeCompare(right.name));
 };
 
@@ -69,10 +66,10 @@ export const fetchPackages = async (): Promise<PackageSummary[]> => {
  * A name the registry cannot hold has no record.
  */
 export const fetchPackageRecords = async (name: string): Promise<PackageRecord[]> => {
+	if (name.length > MAX_PACKAGE_NAME_LENGTH) return [];
 	const path = `/api/v1/packages/${nameSegment(name)}`;
 	try {
-		const records = await getJson<PackageRecord[]>(path);
-		return records.reverse();
+		return readList(path, await getJson(path), readPackageRecord).reverse();
 	} catch (failure) {
 		if (failure instanceof RegistryStatusError && failure.status === NAME_REFUSED_STATUS) return [];
 		throw failure;
