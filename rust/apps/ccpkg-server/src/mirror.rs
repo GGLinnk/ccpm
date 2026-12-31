@@ -7,10 +7,10 @@
 use std::path::Path;
 
 use ccpm_ccpkg::{IndexDependency, IndexRecord};
+use ccpm_checksum::verify_sha256;
 use ccpm_pacman::{InstallPrefix, PacmanClient, Repository};
 
 use crate::error::{Error, Result};
-use crate::ops::hex_sha256;
 use crate::storage::{AddOutcome, Storage};
 
 /// The base URL devkitPro serves its package repositories from.
@@ -49,15 +49,12 @@ pub fn mirror(storage: &Storage, scratch: &Path) -> Result<MirrorReport> {
             continue;
         }
         let archive = client.download_archive(&package.file_name)?;
-        let checksum = hex_sha256(&archive);
-        if !checksum.eq_ignore_ascii_case(&package.sha256) {
-            return Err(Error::ChecksumMismatch {
-                package: package.name.clone(),
-                version: package.version.clone(),
-                expected: package.sha256.clone(),
-                computed: checksum,
-            });
-        }
+        verify_sha256(&archive, &package.sha256).map_err(|mismatch| Error::ChecksumMismatch {
+            package: package.name.clone(),
+            version: package.version.clone(),
+            expected: mismatch.expected,
+            computed: mismatch.computed,
+        })?;
         let record = IndexRecord {
             name: package.name.clone(),
             vers: package.version.clone(),

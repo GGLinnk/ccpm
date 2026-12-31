@@ -1,10 +1,8 @@
 //! Registry write operations: publish and yank.
 
-use std::fmt::Write;
-
 use base64::Engine;
 use ccpm_ccpkg::{IndexRecord, PublishRequest};
-use sha2::{Digest, Sha256};
+use ccpm_checksum::sha256_hex;
 
 use crate::error::Result;
 use crate::storage::{AddOutcome, Storage};
@@ -43,7 +41,7 @@ pub fn publish(storage: &Storage, body: &[u8]) -> Result<PublishOutcome> {
         name: request.name,
         vers: request.vers,
         deps: request.deps,
-        cksum: hex_sha256(&archive),
+        cksum: sha256_hex(&archive),
         links: request.links,
         yanked: false,
     };
@@ -51,16 +49,6 @@ pub fn publish(storage: &Storage, body: &[u8]) -> Result<PublishOutcome> {
         AddOutcome::Added => Ok(PublishOutcome::Published),
         AddOutcome::AlreadyPresent => Ok(PublishOutcome::AlreadyExists),
     }
-}
-
-/// The lowercase hex SHA-256 digest of a byte slice.
-pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(hex, "{byte:02x}");
-    }
-    hex
 }
 
 #[cfg(test)]

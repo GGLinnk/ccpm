@@ -11,13 +11,13 @@ description = "Pure-Rust pacman repository client: sync databases, dependency re
 workspace = true
 
 [dependencies]
+ccpm-checksum.workspace = true
 ccpm-http.workspace = true
 flate2.workspace = true
 lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "xz"] }
 ruzstd = "0.9.1"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
 

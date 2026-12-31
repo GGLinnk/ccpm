@@ -183,12 +183,12 @@ dependencies = [
  "anyhow",
  "base64",
  "ccpm-ccpkg",
+ "ccpm-checksum",
  "ccpm-logging",
  "ccpm-pacman",
  "clap",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "thiserror",
  "tiny_http",
@@ -224,11 +224,20 @@ dependencies = [
 name = "ccpm-ccpkg"
 version = "0.1.0"
 dependencies = [
+ "ccpm-checksum",
  "ccpm-http",
  "pubgrub",
  "semver",
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "ccpm-checksum"
+version = "0.1.0"
+dependencies = [
+ "base16ct",
  "sha2",
  "thiserror",
 ]
@@ -312,13 +321,13 @@ dependencies = [
 name = "ccpm-pacman"
 version = "0.1.0"
 dependencies = [
+ "ccpm-checksum",
  "ccpm-http",
  "flate2",
  "lzma-rust2",
  "ruzstd",
  "serde",
  "serde_json",
- "sha2",
  "tar",
  "tempfile",
  "thiserror",
