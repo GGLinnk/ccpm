@@ -11,7 +11,7 @@
 <div class="py-16 text-center">
 	<p class="text-6xl font-bold text-stone-300 dark:text-stone-700">{page.status}</p>
 	<p class="mt-3 text-stone-500 dark:text-stone-400">
-		{page.error?.message ?? 'Something went wrong.'}
+		{page.error?.message ?? m.unexpected_error()}
 	</p>
 	<a
 		href={resolve('/')}
