@@ -94,6 +94,20 @@ recommend it for production yet.
 The devkitPro plugin refuses a package that decompresses to more than 2 GiB.  
 The `CCPM_PLUGIN_DKPM_MAX_DECOMPRESSED_BYTES` environment variable changes that limit.
 
+## Logs
+
+`ccpm`, its devkitPro plugin and the registry server write their logs to standard error, at the `info` level.  
+Each takes a level such as `warn`, or a filter such as `ccpm_build=debug`, and a `human` or `json` format:
+
+| Program | Level | Format |
+| --- | --- | --- |
+| `ccpm` | `--log-level`, `CCPM_LOG` | `--log-format`, `CCPM_LOG_FORMAT` |
+| The devkitPro plugin | `CCPM_PLUGIN_DKPM_LOG` | `CCPM_PLUGIN_DKPM_LOG_FORMAT` |
+| `ccpkg` | `--log-level`, `CCPKG_LOG` | `--log-format`, `CCPKG_LOG_FORMAT` |
+
+The level given to `ccpm` does not reach the plugin, which reads its own variables.  
+`RUST_LOG` is not read.
+
 ## The ccpkg registry
 
 ccpkg is the package registry of ccpm.  
@@ -136,6 +150,12 @@ ccpkg serve --allow-manual-refresh
 ```
 
 Every server option also reads from an environment variable, so the same settings work in a shell or in a container.
+
+A publish takes a semantic version, and a package name of ASCII letters, digits and `@ . _ + -`, starting with neither `.` nor `-`.  
+A publish request of more than 128 MiB is refused.  
+`--max-publish-bytes` or `CCPKG_MAX_PUBLISH_BYTES` changes that limit.  
+The mirror refuses a devkitPro database that decompresses to more than 2 GiB.  
+`--max-decompressed-bytes` or `CCPKG_MAX_DECOMPRESSED_BYTES` changes that limit.
 
 ## Targets and plugins
 
