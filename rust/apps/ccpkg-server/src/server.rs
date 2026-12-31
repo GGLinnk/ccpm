@@ -204,10 +204,17 @@ fn handle_publish(
         discard_rest(request);
         return Ok(too_large(limit));
     }
-    Ok(match ops::publish(storage, &body)? {
+    Ok(match ops::publish(storage, body)? {
         PublishOutcome::Published => status(STATUS_CREATED, "published"),
         PublishOutcome::AlreadyExists => {
             status(STATUS_CONFLICT, "that version is already published")
+        }
+        PublishOutcome::NameTaken { existing } => {
+            tracing::info!(%existing, "publish refused: the name differs only by letter case");
+            status(
+                STATUS_CONFLICT,
+                &format!("the package is published as {existing}; names differ by more than case"),
+            )
         }
         PublishOutcome::Rejected(rejection) => {
             tracing::info!(error = ?rejection, "publish refused");

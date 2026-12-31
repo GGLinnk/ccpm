@@ -13,6 +13,7 @@ use ccpm_ccpkg::{IndexRecord, index_path};
 
 use crate::error::{Error, Result};
 use crate::storage::{AddOutcome, YankOutcome};
+use crate::validate::check_record;
 
 /// The data directory of a running registry.
 ///
@@ -85,10 +86,22 @@ impl Storage {
 
     /// Atomically add a new version and its archive to a package, unless that version exists.
     ///
+    /// The record is checked first, so that no writer names a file outside the registry.
+    /// Names differing only by letter case share an index, so one of them alone holds it.
     /// The registry write lock serializes it, so concurrent publishes and mirror runs lose no record.
     pub fn add_version(&self, record: IndexRecord, archive: &[u8]) -> Result<AddOutcome> {
+        if let Err(refused) = check_record(&record) {
+            return Ok(AddOutcome::Refused(refused));
+        }
         let _guard = self.lock_writes();
         let mut records = self.read_index(&record.name)?;
+        if !records.iter().any(|existing| existing.name == record.name)
+            && let Some(other) = records.first()
+        {
+            return Ok(AddOutcome::NameTaken {
+                existing: other.name.clone(),
+            });
+        }
         if records.iter().any(|existing| existing.vers == record.vers) {
             return Ok(AddOutcome::AlreadyPresent);
         }
@@ -103,7 +116,10 @@ impl Storage {
     pub fn set_yank(&self, name: &str, version: &str, yanked: bool) -> Result<YankOutcome> {
         let _guard = self.lock_writes();
         let mut records = self.read_index(name)?;
-        let Some(record) = records.iter_mut().find(|record| record.vers == version) else {
+        let Some(record) = records
+            .iter_mut()
+            .find(|record| record.name == name && record.vers == version)
+        else {
             return Ok(YankOutcome::NotFound);
         };
         record.yanked = yanked;
@@ -316,6 +332,64 @@ mod tests {
             storage.set_yank("switch-glm", "1.0.0", true).unwrap(),
             YankOutcome::Done,
         ));
+    }
+
+    /// Every file under `directory`.
+    fn files_under(directory: &Path) -> Vec<PathBuf> {
+        fs::read_dir(directory)
+            .unwrap()
+            .flat_map(|entry| {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    files_under(&path)
+                } else {
+                    vec![path]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn writes_nothing_for_a_name_or_version_that_leaves_the_registry() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(&temp.path().join("a").join("b").join("data")).unwrap();
+
+        for (name, version) in [("../../../escaped", "1.0.0"), ("kept", "../../x")] {
+            let outcome = storage.add_version(record(name, version), b"a").unwrap();
+
+            assert!(
+                matches!(outcome, AddOutcome::Refused(_)),
+                "{name} {version}"
+            );
+        }
+        assert_eq!(files_under(temp.path()), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn one_letter_case_of_a_name_holds_its_index() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        storage.add_version(record("foo", "1.0.0"), b"a").unwrap();
+
+        let other = storage.add_version(record("FOO", "3.0.0"), b"a").unwrap();
+        let same = storage.add_version(record("foo", "2.0.0"), b"a").unwrap();
+
+        assert!(matches!(
+            other,
+            AddOutcome::NameTaken { existing } if existing == "foo",
+        ));
+        assert!(matches!(same, AddOutcome::Added));
+        assert!(matches!(
+            storage.set_yank("FOO", "1.0.0", true).unwrap(),
+            YankOutcome::NotFound,
+        ));
+        let names: Vec<String> = storage
+            .read_index("foo")
+            .unwrap()
+            .into_iter()
+            .map(|record| record.name)
+            .collect();
+        assert_eq!(names, ["foo", "foo"]);
     }
 
     // The write lock must serialize concurrent read-modify-write sequences;

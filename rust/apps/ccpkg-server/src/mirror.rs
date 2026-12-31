@@ -79,6 +79,9 @@ pub fn mirror(
             yanked: false,
         };
         match storage.add_version(record, &archive)? {
+            AddOutcome::NameTaken { .. } | AddOutcome::Refused(_) => {
+                tracing::warn!(package = %package.name, "package not mirrored");
+            }
             AddOutcome::Added => {
                 tracing::debug!(
                     package = %package.name,

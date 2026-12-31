@@ -35,6 +35,13 @@ pub enum InputError {
         character: char,
     },
 
+    /// A publish names one dependency more than once.
+    #[error("the dependency {name} is named twice")]
+    RepeatedDependency {
+        /// The name, as written the second time.
+        name: String,
+    },
+
     /// A published version is not a semantic version.
     #[error("the version is not a semantic version")]
     NotSemver(#[source] semver::Error),
