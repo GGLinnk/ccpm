@@ -156,7 +156,9 @@ fn a_refused_client_that_asks_first_is_not_invited_to_send() {
         .send(&head("PUT /api/v1/publish", &headers))
         .unwrap();
 
-    assert_eq!(status(&mut connection), Some(401));
+    let response = connection.response().expect("no answer before the body");
+    assert_eq!(response.status, 401);
+    assert_eq!(response.header("connection"), Some("close"));
 
     // A client that sends its body all the same is not answered a second time.
     let _ = connection.send(hidden.as_bytes());

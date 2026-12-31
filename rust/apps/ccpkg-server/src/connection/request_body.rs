@@ -1,5 +1,8 @@
 //! The body of a request, which no route can leave on its connection.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
@@ -15,8 +18,8 @@ use crate::connection::pace_limits::PaceLimits;
 /// A request body, held to its pace while read and read away when dropped unread.
 pub struct RequestBody {
     incoming: Option<Incoming>,
-    /// Whether the client waits to be asked before it sends.
-    waits: bool,
+    /// Whether the client still holds the body back, waiting to be asked; shared with its answer.
+    held_back: Arc<AtomicBool>,
     limits: PaceLimits,
     /// Set once the body is asked for.
     pace: Option<Pace>,
@@ -24,16 +27,18 @@ pub struct RequestBody {
 }
 
 impl RequestBody {
-    /// Wrap the body of a request; `waits` when it came with `Expect: 100-continue`.
+    /// Wrap the body of a request.
+    ///
+    /// `held_back` is set when the client waits to be asked, and cleared once the body is.
     pub(super) fn new(
         incoming: Incoming,
-        waits: bool,
+        held_back: Arc<AtomicBool>,
         limits: PaceLimits,
         drain: DrainLimits,
     ) -> Self {
         RequestBody {
             incoming: Some(incoming),
-            waits,
+            held_back,
             limits,
             pace: None,
             drain,
@@ -52,6 +57,8 @@ impl RequestBody {
     /// A [`BodyError`]; a body that is late is given up, which ends the connection after the answer.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, BodyError> {
         let limits = self.limits;
+        // Reading asks the client for the body it holds back.
+        self.held_back.store(false, Ordering::Release);
         let pace = self.pace.get_or_insert_with(|| Pace::start(limits));
         loop {
             let Some(incoming) = self.incoming.as_mut() else {
@@ -82,7 +89,7 @@ impl RequestBody {
 impl Drop for RequestBody {
     fn drop(&mut self) {
         // Reading a body its client still holds back would ask for it, after the answer.
-        let held_back = self.waits && self.pace.is_none();
+        let held_back = self.held_back.load(Ordering::Acquire);
         if let Some(incoming) = self.incoming.take()
             && !held_back
             && !incoming.is_end_stream()

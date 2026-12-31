@@ -3,11 +3,12 @@
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ccpm_http::ByteLimit;
 use http_body_util::BodyExt;
 use hyper::body::Body;
-use hyper::header::EXPECT;
+use hyper::header::{CONNECTION, EXPECT, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, Version};
@@ -107,6 +108,16 @@ async fn slot_of(slots: Option<&Arc<Semaphore>>) -> Option<OwnedSemaphorePermit>
     Arc::clone(slots).acquire_owned().await.ok()
 }
 
+/// Whether the client of `request` waits to be asked before it sends a body.
+fn holds_back_its_body(request: &Request<hyper::body::Incoming>) -> bool {
+    request.version() > Version::HTTP_10
+        && !request.body().is_end_stream()
+        && request
+            .headers()
+            .get(EXPECT)
+            .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"))
+}
+
 /// Serve one connection on a task of its own; `slot` is held until the socket is closed.
 fn serve_connection<H, F, B>(
     http: &http1::Builder,
@@ -130,14 +141,20 @@ fn serve_connection<H, F, B>(
     stream.set_write_timeout(limits.write_timeout);
     let (pace, drain) = (limits.pace, limits.drain);
     let service = service_fn(move |request: Request<hyper::body::Incoming>| {
-        let waits = request.version() > Version::HTTP_10
-            && request
-                .headers()
-                .get(EXPECT)
-                .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"));
-        let request = request.map(|body| RequestBody::new(body, waits, pace, drain));
+        let held_back = Arc::new(AtomicBool::new(holds_back_its_body(&request)));
+        let request =
+            request.map(|body| RequestBody::new(body, Arc::clone(&held_back), pace, drain));
         let answered = answer(request);
-        async move { Ok::<_, Infallible>(answered.await.map(BodyExt::boxed_unsync)) }
+        async move {
+            let mut reply = answered.await;
+            // An answer given without asking for the body leaves no request after it to read.
+            if held_back.load(Ordering::Acquire) {
+                reply
+                    .headers_mut()
+                    .insert(CONNECTION, HeaderValue::from_static("close"));
+            }
+            Ok::<_, Infallible>(reply.map(BodyExt::boxed_unsync))
+        }
     });
     let connection = http.serve_connection(TokioIo::new(Box::pin(stream)), service);
     let connection = graceful.watch(connection);
