@@ -1,6 +1,6 @@
 //! Compiler and linker flag composition.
 
-use ccpm_core::{BackendKind, LanguageStandard, Profile, Target};
+use ccpm_core::{BackendKind, LanguageStandard, Profile, Target, define_token};
 use ccpm_manifest::{BuildConfig, ProfileConfig};
 use ccpm_toolchain::Toolchain;
 
@@ -64,21 +64,6 @@ pub(crate) fn target_backend_defines(target: &Target, backend: &BackendKind) -> 
         format!("CCPM_TARGET_{}", define_token(target.as_str())),
         format!("CCPM_BACKEND_{}", define_token(backend.as_str())),
     ]
-}
-
-/// Uppercase an identifier and map every non-alphanumeric byte to `_`, so it
-/// is a valid C preprocessor identifier.
-fn define_token(value: &str) -> String {
-    value
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() {
-                character.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
 
 /// Linked libraries: the dependency link names followed by the toolchain's
