@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use base64::Engine;
-use ccpm_ccpkg::{CcpkgClient, CcpkgRegistry, IndexDependency, PublishRequest};
+use ccpm_ccpkg::{
+    CcpkgClient, CcpkgRegistry, IndexDependency, PackageNameError, PublishRequest,
+    check_package_name,
+};
 use ccpm_manifest::{Dependency, Manifest};
 use ccpm_workspace::LoadedPackage;
 
@@ -22,6 +25,7 @@ pub fn run(args: &PublishArgs) -> Result<()> {
         .package
         .as_ref()
         .context("the manifest declares no [package] section to publish")?;
+    check_names(&metadata.name, manifest).context("no registry can serve this package")?;
 
     let archive = package_archive(package.root()).context("packaging the project")?;
     let request = PublishRequest {
@@ -46,6 +50,15 @@ pub fn run(args: &PublishArgs) -> Result<()> {
 
     println!("Published {} {}", request.name, request.vers);
     Ok(())
+}
+
+/// Refuse a package `name`, or a dependency of `manifest`, that no registry serves.
+fn check_names(name: &str, manifest: &Manifest) -> core::result::Result<(), PackageNameError> {
+    check_package_name("package name", name)?;
+    manifest
+        .dependencies
+        .keys()
+        .try_for_each(|name| check_package_name("dependency name", name))
 }
 
 /// The path the ccpkg API token is stored at.

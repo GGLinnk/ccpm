@@ -3,13 +3,21 @@
 use std::env;
 use std::fs;
 use std::io::Write;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
 use tempfile::TempDir;
 
 /// A token no output may carry.
 const TOKEN: &str = "hunter2-token-value";
+
+/// The manifest of a project the registry can serve.
+const DEMO_MANIFEST: &str =
+    "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n";
 
 /// An empty home directory holding the only files `ccpm` may write.
 struct Home(TempDir);
@@ -50,15 +58,22 @@ impl Home {
 
     /// Publish a small project to an HTTPS address nothing listens on, which builds a TLS client.
     fn publish(&self, arguments: &[&str], environment: &[(&str, &str)]) -> Output {
-        fs::write(
-            self.0.path().join("ccpm.toml"),
-            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n",
-        )
-        .unwrap();
+        self.publish_to("https://127.0.0.1:1", DEMO_MANIFEST, arguments, environment)
+    }
+
+    /// Publish the project `manifest` describes to `registry`, with a stored token.
+    fn publish_to(
+        &self,
+        registry: &str,
+        manifest: &str,
+        arguments: &[&str],
+        environment: &[(&str, &str)],
+    ) -> Output {
+        fs::write(self.0.path().join("ccpm.toml"), manifest).unwrap();
         fs::create_dir_all(self.token_file().parent().unwrap()).unwrap();
         fs::write(self.token_file(), TOKEN).unwrap();
         let mut all = arguments.to_vec();
-        all.extend(["publish", "--registry", "https://127.0.0.1:1"]);
+        all.extend(["publish", "--registry", registry]);
         self.run(&all, environment, "")
     }
 }
@@ -126,6 +141,35 @@ fn never_prints_the_token_it_publishes_with() {
     let printed = printed(&output);
     assert!(printed.contains("publishing to the registry"), "{printed}");
     assert!(!printed.contains(TOKEN), "{printed}");
+}
+
+#[test]
+fn publish_sends_nothing_under_a_name_the_registry_cannot_serve() {
+    let unserved_package = DEMO_MANIFEST.replace("\"demo\"", "\"bibliothèque\"");
+    let unserved_dependency = format!("{DEMO_MANIFEST}[dependencies]\n\"my lib\" = \"1.0\"\n");
+    for (manifest, refusal) in [
+        (unserved_package, "the package name holds 'è'"),
+        (unserved_dependency, "the dependency name holds ' '"),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let registry = format!("https://{}", listener.local_addr().unwrap());
+        let reached = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&reached);
+        thread::spawn(move || {
+            for connection in listener.incoming() {
+                // Recorded before the connection closes, so before the client can end.
+                seen.store(true, Ordering::SeqCst);
+                drop(connection);
+            }
+        });
+
+        let output = Home::new().publish_to(&registry, &manifest, &[], &[]);
+
+        let printed = printed(&output);
+        assert!(!output.status.success(), "{printed}");
+        assert!(printed.contains(refusal), "{printed}");
+        assert!(!reached.load(Ordering::SeqCst), "{printed}");
+    }
 }
 
 #[test]
