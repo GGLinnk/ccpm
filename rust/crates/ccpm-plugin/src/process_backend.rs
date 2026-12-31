@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ccpm_backend::{
     BuildBackend, BuiltFile, CompileUnit, DebugBackend, LinkSpec, PackageBackend, PackageMeta,
-    PackageRequest, PackagingBackend,
+    PackageRequest, PackagingBackend, PinnedPackage,
 };
 use ccpm_core::{BackendKind, Target};
 use ccpm_logging::LogSettings;
@@ -226,7 +226,7 @@ impl PackageBackend for ProcessBackend {
         }
     }
 
-    fn installed(&self, name: &str) -> ccpm_backend::Result<bool> {
+    fn installed(&self, name: &str) -> ccpm_backend::Result<Option<PinnedPackage>> {
         match self.call(Request::Installed {
             name: name.to_owned(),
         })? {
@@ -237,6 +237,12 @@ impl PackageBackend for ProcessBackend {
 
     fn ensure_installed(&self, packages: &[String]) -> ccpm_backend::Result<()> {
         expect_done(self.call(Request::EnsureInstalled {
+            packages: packages.to_vec(),
+        })?)
+    }
+
+    fn install(&self, packages: &[PinnedPackage]) -> ccpm_backend::Result<()> {
+        expect_done(self.call(Request::Install {
             packages: packages.to_vec(),
         })?)
     }
@@ -431,11 +437,35 @@ mod tests {
     #[test]
     fn an_installed_query_round_trips_through_the_plugin() {
         let backend = connect_fake(|request| match request {
-            Request::Installed { name } => Ok(Reply::Installed(name == "switch-glm")),
+            Request::Installed { name } => Ok(Reply::Installed(
+                (name == "switch-glm").then(|| pinned("switch-glm")),
+            )),
             _ => Ok(Reply::Done),
         });
-        assert!(backend.installed("switch-glm").unwrap());
-        assert!(!backend.installed("absent").unwrap());
+        assert_eq!(
+            backend.installed("switch-glm").unwrap(),
+            Some(pinned("switch-glm")),
+        );
+        assert_eq!(backend.installed("absent").unwrap(), None);
+    }
+
+    #[test]
+    fn an_exact_install_reaches_the_plugin_with_its_versions() {
+        let backend = connect_fake(|request| match request {
+            Request::Install { packages } if packages == [pinned("switch-glm")] => Ok(Reply::Done),
+            other => Err(RemoteError::failed(format!("unexpected {other:?}"))),
+        });
+
+        backend.install(&[pinned("switch-glm")]).unwrap();
+    }
+
+    /// A package at one version.
+    fn pinned(name: &str) -> PinnedPackage {
+        PinnedPackage {
+            name: name.to_owned(),
+            version: "1.0.0-1".to_owned(),
+            checksum: None,
+        }
     }
 
     #[test]
@@ -520,27 +550,27 @@ mod tests {
     #[test]
     fn a_plugin_without_a_toolchain_says_so_and_stays_usable() {
         let backend = connect_with_toolchain(Err(RemoteError::ToolchainNotInstalled), |_| {
-            Ok(Reply::Installed(true))
+            Ok(Reply::Installed(None))
         });
 
         assert!(matches!(
             backend.require_toolchain(&switch()),
             Err(ccpm_backend::Error::ToolchainNotInstalled),
         ));
-        assert!(backend.installed("switch-glm").unwrap());
+        assert_eq!(backend.installed("switch-glm").unwrap(), None);
     }
 
     #[test]
     fn a_failure_to_describe_the_toolchain_keeps_its_cause_and_the_connection() {
         let failure = Err(RemoteError::failed("the toolchain database is corrupt"));
-        let backend = connect_with_toolchain(failure, |_| Ok(Reply::Installed(true)));
+        let backend = connect_with_toolchain(failure, |_| Ok(Reply::Installed(None)));
 
         assert!(matches!(
             backend.require_toolchain(&switch()),
             Err(ccpm_backend::Error::Plugin { message })
                 if message == "the toolchain database is corrupt",
         ));
-        assert!(backend.installed("switch-glm").unwrap());
+        assert_eq!(backend.installed("switch-glm").unwrap(), None);
     }
 
     #[test]
@@ -595,7 +625,7 @@ mod tests {
 
     #[test]
     fn a_connection_abandoned_by_a_panic_is_refused_with_its_cause() {
-        let backend = connect_fake(|_| Ok(Reply::Installed(true)));
+        let backend = connect_fake(|_| Ok(Reply::Installed(None)));
         let failing = backend.clone();
         let panicked = thread::spawn(move || {
             let _guard = failing.inner.connection.lock().unwrap();

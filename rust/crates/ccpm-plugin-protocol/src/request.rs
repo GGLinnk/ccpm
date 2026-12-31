@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ccpm_backend::{CompileUnit, LinkSpec, PackageRequest};
+use ccpm_backend::{CompileUnit, LinkSpec, PackageRequest, PinnedPackage};
 use ccpm_core::Target;
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +32,7 @@ pub enum Request {
         /// The exact package name.
         name: String,
     },
-    /// Query whether a package is installed (`PackageBackend::installed`).
+    /// Query the installed copy of a package (`PackageBackend::installed`).
     Installed {
         /// The package name.
         name: String,
@@ -41,6 +41,11 @@ pub enum Request {
     EnsureInstalled {
         /// The packages that must be present.
         packages: Vec<String>,
+    },
+    /// Install exact versions of packages (`PackageBackend::install`).
+    Install {
+        /// The packages to install.
+        packages: Vec<PinnedPackage>,
     },
     /// Compile one translation unit (`BuildBackend::compile`).
     Compile {
@@ -98,7 +103,8 @@ impl Request {
             | Request::Search { .. }
             | Request::ResolvedMeta { .. }
             | Request::Installed { .. }
-            | Request::EnsureInstalled { .. } => Some(Capability::Package),
+            | Request::EnsureInstalled { .. }
+            | Request::Install { .. } => Some(Capability::Package),
             Request::Compile { .. }
             | Request::Archive { .. }
             | Request::Link { .. }

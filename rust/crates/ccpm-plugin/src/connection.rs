@@ -146,13 +146,13 @@ mod tests {
 
     #[test]
     fn call_round_trips_a_request_and_reply() {
-        let mut connection = one_shot(Ok(Reply::Installed(true)));
+        let mut connection = one_shot(Ok(Reply::Installed(None)));
         let reply = connection
             .call(&Request::Installed {
                 name: "switch-glm".to_owned(),
             })
             .unwrap();
-        assert_eq!(reply, Reply::Installed(true));
+        assert_eq!(reply, Reply::Installed(None));
     }
 
     #[test]

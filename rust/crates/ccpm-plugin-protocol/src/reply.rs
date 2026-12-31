@@ -1,6 +1,6 @@
 //! Replies a plugin sends back to the host.
 
-use ccpm_backend::{BuiltFile, PackageMeta};
+use ccpm_backend::{BuiltFile, PackageMeta, PinnedPackage};
 use ccpm_toolchain::ToolchainDescription;
 use serde::{Deserialize, Serialize};
 
@@ -21,8 +21,8 @@ pub enum Reply {
     Packages(Vec<PackageMeta>),
     /// A package-metadata lookup result.
     ResolvedMeta(Option<PackageMeta>),
-    /// Whether a package is installed.
-    Installed(bool),
+    /// The installed copy of a package, none when it is not installed.
+    Installed(Option<PinnedPackage>),
     /// A file the plugin made, object, library, executable or artifact, and its diagnostics.
     Built(BuiltFile),
 }
