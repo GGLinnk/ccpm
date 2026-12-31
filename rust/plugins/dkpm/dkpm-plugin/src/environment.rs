@@ -1,6 +1,7 @@
 //! devkitPro discovery and native-backend construction for the plugin.
 
 use anyhow::{Context, Result};
+use ccpm_http::ByteLimit;
 use dkpm_backend::{
     NativeBuildBackend, NativeDebugBackend, NativePackageBackend, NativePackagingBackend,
 };
@@ -37,6 +38,11 @@ impl Environment {
             .ok()
             .map(|devkitpro| ToolchainBackends::from_install(&devkitpro));
         Ok(Environment { package, toolchain })
+    }
+
+    /// Set the largest size a repository database or a package may decompress to.
+    pub(crate) fn set_decompressed_limit(&mut self, limit: ByteLimit) {
+        self.package.set_decompressed_limit(limit);
     }
 
     /// Borrow the environment's capabilities for request dispatch.

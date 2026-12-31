@@ -10,13 +10,31 @@ mod serve;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use ccpm_http::{ByteLimit, DEFAULT_DECOMPRESSED_LIMIT};
+use clap::Parser;
+
 use crate::environment::Environment;
 
+/// The settings of the plugin, which ccpm starts without arguments.
+#[derive(Parser)]
+#[command(name = "ccpm-plugin-dkpm", version, about)]
+struct Cli {
+    /// The largest size, in bytes, a repository database or a package may decompress to.
+    #[arg(
+        long,
+        env = "CCPM_PLUGIN_DKPM_MAX_DECOMPRESSED_BYTES",
+        default_value_t = DEFAULT_DECOMPRESSED_LIMIT.bytes(),
+    )]
+    max_decompressed_bytes: u64,
+}
+
 fn main() -> ExitCode {
-    let environment = match Environment::discover() {
+    let cli = Cli::parse();
+    let mut environment = match Environment::discover() {
         Ok(environment) => environment,
         Err(error) => return fail(&format!("{error:#}")),
     };
+    environment.set_decompressed_limit(ByteLimit::new(cli.max_decompressed_bytes));
     match serve::serve(io::stdin().lock(), io::stdout().lock(), &environment) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&format!("{error:#}")),
@@ -27,4 +45,27 @@ fn main() -> ExitCode {
 fn fail(message: &str) -> ExitCode {
     let _ = writeln!(io::stderr(), "ccpm-plugin-dkpm: {message}");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn starts_without_arguments_at_the_default_limit() {
+        Cli::command().debug_assert();
+        let cli = Cli::parse_from(["ccpm-plugin-dkpm"]);
+        assert_eq!(
+            cli.max_decompressed_bytes,
+            DEFAULT_DECOMPRESSED_LIMIT.bytes()
+        );
+    }
+
+    #[test]
+    fn takes_another_limit() {
+        let cli = Cli::parse_from(["ccpm-plugin-dkpm", "--max-decompressed-bytes", "42"]);
+        assert_eq!(cli.max_decompressed_bytes, 42);
+    }
 }

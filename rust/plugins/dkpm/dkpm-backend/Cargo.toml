@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 ccpm-backend.workspace = true
 ccpm-core.workspace = true
+ccpm-http.workspace = true
 ccpm-pacman.workspace = true
 dkpm-toolchain.workspace = true
 tracing.workspace = true

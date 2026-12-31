@@ -1,10 +1,11 @@
 //! Native package backend, backed by the pure-Rust pacman provider.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use ccpm_backend::{Error, PackageBackend, PackageMeta, Result};
 use ccpm_core::BackendKind;
+use ccpm_http::ByteLimit;
 use ccpm_pacman::{InstallPrefix, PackageDesc, PacmanClient, Repository, ResolveRequest};
 
 /// The base URL devkitPro serves its package repositories from.
@@ -37,6 +38,15 @@ impl NativePackageBackend {
                 refreshed: false,
             }),
         })
+    }
+
+    /// Set the largest size a repository database or a package may decompress to.
+    pub fn set_decompressed_limit(&mut self, limit: ByteLimit) {
+        self.state
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .client
+            .set_decompressed_limit(limit);
     }
 
     /// Run `body` against the client, fetching the repository index first.
