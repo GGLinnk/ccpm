@@ -44,13 +44,14 @@
 </script>
 
 {#if gitHref}
+	<!-- `relative z-2` keeps this link above a card-wide link laid at `z-1`. -->
 	<a
 		href={gitHref}
 		target="_blank"
 		rel="noopener noreferrer"
 		aria-label={m.origin_git_tooltip()}
 		title={m.origin_git_tooltip()}
-		class="inline-flex items-center rounded font-medium transition hover:underline {sizing} {variant.classes}"
+		class="relative z-2 inline-flex items-center rounded font-medium transition hover:underline {sizing} {variant.classes}"
 	>
 		<Icon src={variant.icon} class={iconSize} />
 		<span>{label}</span>
