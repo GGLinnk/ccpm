@@ -1,7 +1,8 @@
 //! The HTTP request loop and routing.
 
-use std::io::Cursor;
+use std::io::{self, Cursor, Read};
 
+use ccpm_http::ByteLimit;
 use tiny_http::{Method, Request, Response, Server};
 
 use crate::auth::Tokens;
@@ -15,19 +16,32 @@ use crate::validate::{InputError, check_package_name, check_stored_version};
 type Body = Cursor<Vec<u8>>;
 
 /// Serve the registry over HTTP until the process is stopped.
-pub fn serve(addr: &str, storage: Storage, tokens: Tokens, mirror: MirrorService) -> Result<()> {
+///
+/// A publish request larger than `publish_limit` is refused.
+pub fn serve(
+    addr: &str,
+    storage: Storage,
+    tokens: Tokens,
+    mirror: MirrorService,
+    publish_limit: ByteLimit,
+) -> Result<()> {
     let server = Server::http(addr).map_err(|source| Error::Bind {
         addr: addr.to_owned(),
         source,
     })?;
-    tracing::info!(%addr, "serving the ccpkg registry");
+    tracing::info!(
+        %addr,
+        version = env!("CARGO_PKG_VERSION"),
+        %publish_limit,
+        "serving the ccpkg registry",
+    );
     for mut request in server.incoming_requests() {
         let started = std::time::Instant::now();
         let method = request.method().to_string();
         let url = request.url().to_owned();
         let span = tracing::info_span!("request", %method, %url);
         let _enter = span.enter();
-        let response = handle(&mut request, &storage, &tokens, &mirror);
+        let response = handle(&mut request, &storage, &tokens, &mirror, publish_limit);
         let status = response.status_code().0;
         let latency_ms = started.elapsed().as_millis();
         tracing::info!(status, latency_ms, "handled request");
@@ -44,6 +58,7 @@ fn handle(
     storage: &Storage,
     tokens: &Tokens,
     mirror: &MirrorService,
+    publish_limit: ByteLimit,
 ) -> Response<Body> {
     let method = request.method().clone();
     let url = request.url().to_owned();
@@ -58,7 +73,7 @@ fn handle(
         (Method::Get, ["health"]) => Ok(status(200, "ok")),
         (Method::Put, ["api", "v1", "publish"]) => {
             if authorized(request, tokens) {
-                handle_publish(request, storage)
+                handle_publish(request, storage, publish_limit)
             } else {
                 Ok(status(401, "a valid API token is required to publish"))
             }
@@ -147,11 +162,29 @@ fn serve_archive(storage: &Storage, name: &str, file: &str) -> Result<Response<B
     }
 }
 
-/// Read the request body and apply a publish.
-fn handle_publish(request: &mut Request, storage: &Storage) -> Result<Response<Body>> {
+/// Read a request body of at most `limit` and apply a publish.
+fn handle_publish(
+    request: &mut Request,
+    storage: &Storage,
+    limit: ByteLimit,
+) -> Result<Response<Body>> {
+    // A declared length is judged before anything is read.
+    if request
+        .body_length()
+        .is_some_and(|length| exceeds(length, limit))
+    {
+        return Ok(too_large(limit));
+    }
     let mut body = Vec::new();
-    if request.as_reader().read_to_end(&mut body).is_err() {
+    // One byte past the limit tells that a body of undeclared length exceeds it.
+    let mut bounded = request.as_reader().take(limit.bytes().saturating_add(1));
+    if let Err(error) = bounded.read_to_end(&mut body) {
+        tracing::warn!(error = %error, "could not read a publish body");
         return Ok(status(400, "could not read the request body"));
+    }
+    if exceeds(body.len(), limit) {
+        discard_rest(request);
+        return Ok(too_large(limit));
     }
     Ok(match ops::publish(storage, &body)? {
         PublishOutcome::Published => status(201, "published"),
@@ -161,6 +194,24 @@ fn handle_publish(request: &mut Request, storage: &Storage) -> Result<Response<B
             status(400, &rejection.to_string())
         }
     })
+}
+
+/// Whether `length` bytes are more than `limit`.
+fn exceeds(length: usize, limit: ByteLimit) -> bool {
+    u64::try_from(length).map_or(true, |length| length > limit.bytes())
+}
+
+/// Read the rest of a body away, so that none of it is taken for the next request.
+fn discard_rest(request: &mut Request) {
+    if let Err(error) = io::copy(request.as_reader(), &mut io::sink()) {
+        tracing::debug!(error = %error, "could not discard a refused body");
+    }
+}
+
+/// The answer to a publish request larger than `limit`.
+fn too_large(limit: ByteLimit) -> Response<Body> {
+    tracing::warn!(%limit, "publish refused: the body exceeds the limit");
+    status(413, &format!("the publish body exceeds {limit}"))
 }
 
 /// Apply a yank or unyank.

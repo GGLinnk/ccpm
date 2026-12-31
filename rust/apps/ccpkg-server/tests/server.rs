@@ -2,7 +2,7 @@
 
 mod support;
 
-use support::{Registry, TOKEN, serve_to_exit};
+use support::{Registry, TOKEN};
 
 /// A publish envelope carrying a small archive.
 fn envelope(name: &str, version: &str) -> Vec<u8> {
@@ -15,6 +15,50 @@ fn a_publish_within_the_limit_is_accepted() {
     let registry = Registry::serve(&[], &[]);
     let (status, body) = registry.publish(&envelope("switch-glm", "1.0.0"));
     assert_eq!(status, 201, "{body}");
+}
+
+#[test]
+fn a_publish_over_the_limit_option_is_refused() {
+    let registry = Registry::serve(&["--max-publish-bytes", "64"], &[]);
+    let body = envelope("switch-glm", "1.0.0");
+    assert_eq!(registry.publish(&body).0, 413);
+    assert_eq!(registry.get("/api/v1/packages").1, "[]");
+}
+
+#[test]
+fn a_publish_over_the_limit_variable_is_refused() {
+    let registry = Registry::serve(&[], &[("CCPKG_MAX_PUBLISH_BYTES", "64")]);
+    assert_eq!(registry.publish(&envelope("switch-glm", "1.0.0")).0, 413);
+}
+
+#[test]
+fn a_publish_of_undeclared_length_over_the_limit_is_refused() {
+    let registry = Registry::serve(&["--max-publish-bytes", "64"], &[]);
+    let body = envelope("switch-glm", "1.0.0");
+    assert_eq!(registry.publish_chunked(&body).0, 413);
+    assert_eq!(registry.get("/api/v1/packages").1, "[]");
+}
+
+#[test]
+fn a_refused_body_is_never_taken_for_the_next_request() {
+    let registry = Registry::serve(&["--max-publish-bytes", "64"], &[]);
+    // Past the first byte over the limit, the body reads as a request of its own.
+    let hidden = "GET /api/v1/packages HTTP/1.1\r\nHost: hidden\r\n\r\n";
+    let body = format!("{}{hidden}", "x".repeat(65));
+    let requests = format!(
+        "PUT /api/v1/publish HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TOKEN}\r\n\
+         Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n\
+         GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        body.len(),
+    );
+
+    let responses = registry.converse(requests.as_bytes());
+
+    let statuses: Vec<&str> = responses
+        .match_indices("HTTP/1.1 ")
+        .map(|(start, version)| &responses[start + version.len()..][..3])
+        .collect();
+    assert_eq!(statuses, ["413", "200"], "{responses}");
 }
 
 #[test]

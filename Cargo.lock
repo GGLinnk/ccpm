@@ -184,6 +184,7 @@ dependencies = [
  "base64",
  "ccpm-ccpkg",
  "ccpm-checksum",
+ "ccpm-http",
  "ccpm-logging",
  "ccpm-pacman",
  "clap",

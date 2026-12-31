@@ -71,6 +71,17 @@ impl Registry {
         self.put_publish("Transfer-Encoding: chunked\r\n", &chunked)
     }
 
+    /// Everything answering `requests`, sent one after the other on a single connection.
+    pub fn converse(&self, requests: &[u8]) -> String {
+        let mut stream = TcpStream::connect(self.address).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        // A server refusing a body may answer before all of it is sent.
+        let _ = stream.write_all(requests);
+        let mut responses = Vec::new();
+        let _ = stream.read_to_end(&mut responses);
+        String::from_utf8_lossy(&responses).into_owned()
+    }
+
     fn put_publish(&self, framing: &str, body: &[u8]) -> (u16, String) {
         let headers = format!("Authorization: Bearer {TOKEN}\r\n{framing}");
         self.exchange("PUT /api/v1/publish HTTP/1.1\r\n", &headers, body)

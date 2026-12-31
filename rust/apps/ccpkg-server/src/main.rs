@@ -16,6 +16,7 @@ mod validate;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use ccpm_http::ByteLimit;
 use ccpm_logging::LogFormat;
 use clap::{Parser, Subcommand};
 
@@ -50,6 +51,13 @@ enum Command {
         /// (`POST /api/v1/mirror`), rate-limited to once an hour.
         #[arg(long, env = "CCPKG_ALLOW_MANUAL_REFRESH")]
         allow_manual_refresh: bool,
+        /// The largest publish request accepted, in bytes.
+        #[arg(
+            long,
+            env = "CCPKG_MAX_PUBLISH_BYTES",
+            default_value_t = defaults::DEFAULT_MAX_PUBLISH_BODY.bytes(),
+        )]
+        max_publish_bytes: u64,
     },
     /// Mirror the devkitPro package repository into the registry.
     Mirror {
@@ -67,12 +75,14 @@ fn main() -> Result<()> {
             addr,
             data,
             allow_manual_refresh,
+            max_publish_bytes,
         } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
             let tokens = auth::Tokens::load(&data.join("tokens")).context("loading API tokens")?;
             let mirror =
                 schedule::MirrorService::start(storage.clone(), &data, allow_manual_refresh);
-            server::serve(&addr, storage, tokens, mirror)?;
+            let publish_limit = ByteLimit::new(max_publish_bytes);
+            server::serve(&addr, storage, tokens, mirror, publish_limit)?;
             Ok(())
         }
         Command::Mirror { data } => {
