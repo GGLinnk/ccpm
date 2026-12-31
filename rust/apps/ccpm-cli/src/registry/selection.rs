@@ -12,8 +12,8 @@ use crate::registry::defaults::DEFAULT_REGISTRY;
 
 /// The registry `publish` addresses.
 ///
-/// The one `named` on the command line or in its variable, else the one of the project's
-/// configuration, else the one of the user's, else the built-in one.
+/// `named`, from the command line or its variable, comes first.
+/// The project's configuration comes next, then the user's, then the built-in registry.
 ///
 /// # Errors
 ///
@@ -33,8 +33,8 @@ pub fn publish_registry(named: Option<&str>, project: &Path, home: &Path) -> Res
 
 /// The registry `login` records a token for.
 ///
-/// The one `named` on the command line or in its variable, else the one of the user's
-/// configuration, else the built-in one.
+/// `named`, from the command line or its variable, comes first.
+/// The user's configuration comes next, then the built-in registry.
 /// A project's file never names it: whoever wrote that file would receive the token.
 ///
 /// # Errors
@@ -73,7 +73,8 @@ fn warn_of_another(config: &Config, chosen: &CcpkgRegistry) {
     let Some(named) = config.registry() else {
         return;
     };
-    if named.trim_end_matches('/') != chosen.root() {
+    // An address no registry has is another one too.
+    if CcpkgRegistry::new(named).map_or(true, |registry| registry.root() != chosen.root()) {
         eprintln!(
             "warning: {} names the registry {named}, while this command addresses {}",
             config.path().display(),
