@@ -302,3 +302,31 @@ fn two_backends_of_one_target_are_not_given_one_file_to_make_each_its_way() {
     );
     assert!(!project.path("target").exists());
 }
+
+#[test]
+fn a_requirement_of_each_member_is_checked_against_the_version_offered() {
+    let project = two_applications();
+    // The mock backend offers 0.5.0-1, which the first member accepts and the second does not.
+    for (name, requirement) in [("one", ">=0.4"), ("two", "<0.5")] {
+        project.replace(
+            &format!("apps/{name}/ccpm.toml"),
+            "shared.workspace = true\n",
+            &format!("shared.workspace = true\nswitch-zlib = \"{requirement}\"\n"),
+        );
+    }
+
+    let error = project.build().unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            Error::Resolve(ccpm_resolver::Error::VersionUnavailable { dependency, .. })
+                if dependency == "switch-zlib"
+        ),
+        "{error:?}"
+    );
+    let message = error.to_string();
+    assert!(message.contains("\">=0.4\" from one"), "{message}");
+    assert!(message.contains("\"<0.5\" from two"), "{message}");
+    assert!(!project.path("target").exists());
+}
