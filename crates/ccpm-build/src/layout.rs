@@ -61,7 +61,7 @@ impl BuildLayout {
         self.profile_dir.join(format!("{package_name}.elf"))
     }
 
-    /// The compile-flag fingerprint file path.
+    /// The path of the record of the last link's inputs.
     pub fn fingerprint(&self) -> PathBuf {
         self.profile_dir.join("fingerprint")
     }

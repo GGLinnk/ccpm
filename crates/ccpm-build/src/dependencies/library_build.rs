@@ -9,6 +9,7 @@ use ccpm_manifest::{Manifest, MergeMode};
 use crate::compile::{CompileSettings, compile_package};
 use crate::dependencies::path_graph::PathGraph;
 use crate::error::Result;
+use crate::fingerprint;
 use crate::layout::{BuildLayout, create_dir};
 use crate::sources::{SourceFile, collect_sources};
 
@@ -27,6 +28,8 @@ pub(crate) struct LibraryBuild {
     pub up_to_date: usize,
     /// Whether a linked static library holds C++, which requires the C++ link driver.
     pub needs_cxx_link: bool,
+    /// Whether this run wrote any archive.
+    pub archives_rebuilt: bool,
 }
 
 /// Build every library dependency of a consumer manifest for `target`.
@@ -90,11 +93,23 @@ pub(crate) fn build_dependencies(
         build.needs_cxx_link |= sources
             .iter()
             .any(|source| source.language == CompileLanguage::Cpp);
-        if compiled.compiled > 0 || !archive.exists() {
+        let members = format!("{:?}", compiled.objects);
+        let members_record = archive.with_extension("members");
+        if compiled.compiled > 0
+            || fingerprint::output_is_stale(&archive, &compiled.objects, &members_record, &members)
+        {
             create_dir(&layout.deps_dir())?;
+            tracing::info!(
+                package = %package.package.name,
+                archive = %archive.display(),
+                objects = compiled.objects.len(),
+                "archiving",
+            );
             settings
                 .build_backend
                 .archive(&compiled.objects, &archive)?;
+            fingerprint::write(&members_record, &members)?;
+            build.archives_rebuilt = true;
         }
         build.archives.push(archive);
     }

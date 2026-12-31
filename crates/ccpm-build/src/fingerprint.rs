@@ -53,6 +53,24 @@ pub(crate) fn unit_inputs(unit: &CompileUnit) -> String {
     format!("{unit:?}")
 }
 
+/// Whether an output made from several files must be made again.
+///
+/// It is missing, was recorded with other inputs than `record`, or is older than one of `input_files`.
+pub(crate) fn output_is_stale(
+    output: &Path,
+    input_files: &[PathBuf],
+    record_path: &Path,
+    record: &str,
+) -> bool {
+    let Some(output_time) = modified(output) else {
+        return true;
+    };
+    read(record_path).as_deref() != Some(record)
+        || input_files
+            .iter()
+            .any(|input| modified(input).is_none_or(|time| time > output_time))
+}
+
 /// Whether an object is missing or older than its source or a header in its depfile.
 fn is_stale(source: &Path, object: &Path) -> bool {
     let Some(object_time) = modified(object) else {

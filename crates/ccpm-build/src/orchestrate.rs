@@ -14,7 +14,7 @@ use ccpm_workspace::LoadedPackage;
 
 use crate::error::{Error, Result};
 use crate::layout::{BuildLayout, create_dir};
-use crate::{compile, dependencies, flags, sources};
+use crate::{compile, dependencies, fingerprint, flags, sources};
 
 /// The inputs to a build.
 pub struct BuildRequest<'a> {
@@ -128,38 +128,46 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let mut objects: Vec<PathBuf> = app.objects.clone();
     objects.extend(embed_data(&package.build, app_dir, &layout, build_backend)?);
 
-    // Link, unless the ELF is current and nothing changed.
     let elf = layout.elf(&package.name);
     let link_with_cxx = library_build.needs_cxx_link
         || source_files
             .iter()
             .any(|source| source.language == CompileLanguage::Cpp);
-    if compiled > 0 || !elf.exists() {
-        let mut link_flags = request.toolchain.link_flags();
-        link_flags.push(format!("-Wl,-Map,{}", elf.with_extension("map").display()));
-        if profile_config
-            .strip
-            .unwrap_or(matches!(request.profile, Profile::Release))
-        {
-            link_flags.push("-s".to_owned());
-        }
-        // Link-time optimization must be passed at link as well as compile.
-        if profile_config.lto.unwrap_or(false) {
-            link_flags.push("-flto".to_owned());
-        }
-        let spec = LinkSpec {
-            output: elf.clone(),
-            library_dirs: request.toolchain.system_library_dirs(),
-            libraries: flags::link_libraries(
-                &registry_link_names(&target_dependencies),
-                request.toolchain,
-            ),
-            archives: library_build.archives.clone(),
-            flags: link_flags,
-            link_with_cxx,
-        };
+    let mut link_flags = request.toolchain.link_flags();
+    link_flags.push(format!("-Wl,-Map,{}", elf.with_extension("map").display()));
+    if profile_config
+        .strip
+        .unwrap_or(matches!(request.profile, Profile::Release))
+    {
+        link_flags.push("-s".to_owned());
+    }
+    // Link-time optimization must be passed at link as well as compile.
+    if profile_config.lto.unwrap_or(false) {
+        link_flags.push("-flto".to_owned());
+    }
+    let spec = LinkSpec {
+        output: elf.clone(),
+        library_dirs: request.toolchain.system_library_dirs(),
+        libraries: flags::link_libraries(
+            &registry_link_names(&target_dependencies),
+            request.toolchain,
+        ),
+        archives: library_build.archives.clone(),
+        flags: link_flags,
+        link_with_cxx,
+    };
+
+    // Data objects are rewritten by every build, so their timestamps are not compared.
+    let link_files: Vec<PathBuf> = app.objects.iter().chain(&spec.archives).cloned().collect();
+    let link_record = format!("{objects:?}\n{spec:?}");
+    let record_path = layout.fingerprint();
+    if compiled > 0
+        || library_build.archives_rebuilt
+        || fingerprint::output_is_stale(&elf, &link_files, &record_path, &link_record)
+    {
         tracing::info!(elf = %elf.display(), objects = objects.len(), "linking");
         build_backend.link(&objects, &spec)?;
+        fingerprint::write(&record_path, &link_record)?;
     }
 
     // Package the linked executable into the target's final artifact.
