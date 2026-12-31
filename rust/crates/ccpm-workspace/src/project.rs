@@ -1,10 +1,10 @@
 //! The packages a command operates on: one alone, or the members of a workspace.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ccpm_core::Profile;
+use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_manifest::{
     EnclosingWorkspace, MANIFEST_FILE_NAME, Manifest, ProfileConfig, manifest_dir, manifests_upward,
 };
@@ -111,6 +111,21 @@ impl Project {
     /// Every package of the project.
     pub fn members(&self) -> &[LoadedPackage] {
         &self.members
+    }
+
+    /// Every target and backend the `[targets]` of the packages name.
+    ///
+    /// Each candidate backend of a target counts, whichever one a command chooses.
+    pub fn declared_builds(&self) -> BTreeSet<(Target, BackendKind)> {
+        self.members
+            .iter()
+            .flat_map(|member| member.targets().iter())
+            .flat_map(|(target, spec)| {
+                spec.backends()
+                    .iter()
+                    .map(move |backend| (target.clone(), backend.name().clone()))
+            })
+            .collect()
     }
 
     /// The package enclosing the start directory, none at the root of a virtual workspace.

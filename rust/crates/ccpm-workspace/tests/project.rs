@@ -348,3 +348,27 @@ fn a_library_alone_takes_a_target_as_an_application_does() {
     let groups = group_by_target(&selected, Some(&switch), Some(&dkpm)).unwrap();
     assert_eq!(described(&groups), [group("switch", "dkpm", &["solo"])]);
 }
+
+#[test]
+fn a_project_declares_every_backend_of_every_target_of_its_members() {
+    let root = two_applications("");
+    write(
+        root.path(),
+        "apps/two",
+        &app(
+            "two",
+            "\n[targets]\nswitch = [\"dkpm\", \"other\"]\nlinux = [\"gcc\"]\n",
+        ),
+    );
+    let project = Project::discover(root.path()).unwrap();
+
+    let declared: Vec<(String, String)> = project
+        .declared_builds()
+        .into_iter()
+        .map(|(target, backend)| (target.to_string(), backend.to_string()))
+        .collect();
+
+    let expected = [("linux", "gcc"), ("switch", "dkpm"), ("switch", "other")]
+        .map(|(target, backend)| (target.to_owned(), backend.to_owned()));
+    assert_eq!(declared, expected);
+}
