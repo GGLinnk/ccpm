@@ -3,5 +3,5 @@
 mod error;
 mod resolve;
 
-pub use error::{Error, Result, StatedRequirement};
-pub use resolve::resolve;
+pub use error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
+pub use resolve::{resolve, resolve_from_lock};

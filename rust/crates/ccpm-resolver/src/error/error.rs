@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::error::locked_package_unavailable::LockedPackageUnavailable;
 use crate::error::stated_requirement::StatedRequirement;
 
 /// An error produced while resolving a dependency graph.
@@ -84,6 +85,16 @@ pub enum Error {
         available: String,
     },
 
+    /// The package source cannot serve packages as the lockfile records them.
+    #[error(
+        "the package source no longer serves what ccpm.lock holds:{}",
+        lines(.packages)
+    )]
+    LockedPackagesUnavailable {
+        /// Each package and why, in order of name.
+        packages: Vec<LockedPackageUnavailable>,
+    },
+
     /// A dependency manifest could not be read, parsed, or validated.
     #[error(transparent)]
     Manifest(#[from] ccpm_manifest::Error),
@@ -97,6 +108,14 @@ pub enum Error {
 fn listed(requirements: &[StatedRequirement]) -> String {
     let requirements: Vec<String> = requirements.iter().map(ToString::to_string).collect();
     requirements.join(" and ")
+}
+
+/// One line for each package the source cannot serve.
+fn lines(packages: &[LockedPackageUnavailable]) -> String {
+    packages
+        .iter()
+        .map(|package| format!("\n{package}"))
+        .collect()
 }
 
 /// Result alias for fallible ccpm-resolver operations.
