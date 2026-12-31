@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use ccpm_core::{Profile, Target};
 
 use crate::error::{Error, Result};
+use crate::fingerprint::digest;
 
 /// The filesystem layout of a build's output directory,
 /// `<package>/target/<target>/<profile>`.
@@ -69,21 +70,11 @@ impl BuildLayout {
 
 /// The object-file path of a source file within one object directory.
 ///
-/// The source path is flattened into one file name.
-/// Every character but alphanumerics, `.` and `-` becomes `_`.
+/// The name is that of the source file, then a digest of its whole path.
+/// The digest tells apart the files of one name, whatever their directories.
 pub(crate) fn object_path(object_dir: &Path, source: &Path) -> PathBuf {
-    let flattened: String = source
-        .to_string_lossy()
-        .chars()
-        .map(|character| {
-            if character.is_alphanumeric() || character == '.' || character == '-' {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    object_dir.join(format!("{flattened}.o"))
+    let file_name = source.file_name().unwrap_or_default().to_string_lossy();
+    object_dir.join(format!("{file_name}-{:016x}.o", digest(source)))
 }
 
 /// Create a directory and every missing parent.
@@ -137,6 +128,11 @@ mod tests {
         let one = layout.object_for(Path::new("source/main.cpp"));
         let two = layout.object_for(Path::new("libs/displaylib/source/main.cpp"));
         assert_ne!(one, two);
-        assert!(one.file_name().unwrap().to_string_lossy().ends_with(".o"));
+        assert_ne!(
+            layout.object_for(Path::new("source/a_b.cpp")),
+            layout.object_for(Path::new("source/a/b.cpp")),
+        );
+        let name = one.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("main.cpp-") && name.ends_with(".o"), "{name}");
     }
 }
