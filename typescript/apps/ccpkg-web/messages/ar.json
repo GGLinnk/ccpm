@@ -5,7 +5,7 @@
 	"package_count": "الحزم المنشورة: {count}",
 	"search_placeholder": "البحث عن الحزم...",
 	"no_results": "لا توجد حزم تطابق بحثك.",
-	"registry_unreachable": "تعذّر الوصول إلى السجل: {error}",
+	"package_list_failed": "تعذّر تحميل قائمة الحزم من السجل.",
 	"registry_offline": "خادم السجل غير قابل للوصول حاليًا.",
 	"offline_auto_retry": "ستُعاد هذه الصفحة تلقائيًا بمجرد عودة الخادم.",
 	"offline_checking": "جارٍ التحقق من الخادم…",

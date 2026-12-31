@@ -5,7 +5,7 @@
 	"package_count": "已发布的软件包：{count}",
 	"search_placeholder": "搜索软件包...",
 	"no_results": "没有符合搜索条件的软件包。",
-	"registry_unreachable": "无法连接到注册表：{error}",
+	"package_list_failed": "无法从注册表加载软件包列表。",
 	"registry_offline": "注册表服务器当前无法访问。",
 	"offline_auto_retry": "服务器恢复后，此页面将自动重新加载。",
 	"offline_checking": "正在检查服务器…",

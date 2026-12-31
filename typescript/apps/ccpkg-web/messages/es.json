@@ -5,7 +5,7 @@
 	"package_count": "Paquetes publicados: {count}",
 	"search_placeholder": "Buscar paquetes...",
 	"no_results": "Ningún paquete coincide con tu búsqueda.",
-	"registry_unreachable": "No se pudo conectar con el registro: {error}",
+	"package_list_failed": "No se pudo cargar la lista de paquetes del registro.",
 	"registry_offline": "El servidor del registro no está disponible en este momento.",
 	"offline_auto_retry": "Esta página se recargará automáticamente cuando el servidor vuelva.",
 	"offline_checking": "Comprobando el servidor…",

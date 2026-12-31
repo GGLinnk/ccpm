@@ -5,7 +5,7 @@
 	"package_count": "प्रकाशित पैकेज: {count}",
 	"search_placeholder": "पैकेज खोजें...",
 	"no_results": "आपकी खोज से कोई पैकेज मेल नहीं खाता।",
-	"registry_unreachable": "रजिस्ट्री तक नहीं पहुँचा जा सका: {error}",
+	"package_list_failed": "रजिस्ट्री से पैकेज सूची लोड नहीं की जा सकी।",
 	"registry_offline": "रजिस्ट्री सर्वर वर्तमान में पहुँच से बाहर है।",
 	"offline_auto_retry": "सर्वर के वापस आते ही यह पेज स्वतः पुनः लोड हो जाएगा।",
 	"offline_checking": "सर्वर की जाँच की जा रही है…",

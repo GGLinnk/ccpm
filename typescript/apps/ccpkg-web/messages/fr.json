@@ -5,7 +5,7 @@
 	"package_count": "Paquets publiés : {count}",
 	"search_placeholder": "Rechercher des paquets...",
 	"no_results": "Aucun paquet ne correspond à votre recherche.",
-	"registry_unreachable": "Impossible de joindre le registre : {error}",
+	"package_list_failed": "Impossible de charger la liste des paquets depuis le registre.",
 	"registry_offline": "Le serveur du registre est actuellement injoignable.",
 	"offline_auto_retry": "Cette page se rechargera automatiquement dès que le serveur sera de retour.",
 	"offline_checking": "Vérification du serveur…",
