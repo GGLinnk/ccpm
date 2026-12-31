@@ -77,17 +77,16 @@ pub(crate) fn build_dependencies(
         // The consumer's own include directories stay private to the consumer.
         let mut include_dirs = dependencies.include_dirs_for(index);
         include_dirs.extend(settings.toolchain.system_include_dirs());
-        // A library recompiles on its own source staleness alone, so it is never forced.
         let compiled = compile_package(
+            &package.package.name,
             &sources,
             &package.package.build,
             &include_dirs,
             settings,
-            false,
             layout,
         )?;
         build.compiled += compiled.compiled;
-        build.up_to_date += sources.len() - compiled.compiled;
+        build.up_to_date += compiled.up_to_date;
         build.needs_cxx_link |= sources
             .iter()
             .any(|source| source.language == CompileLanguage::Cpp);

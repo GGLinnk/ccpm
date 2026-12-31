@@ -14,7 +14,7 @@ use ccpm_workspace::LoadedPackage;
 
 use crate::error::{Error, Result};
 use crate::layout::{BuildLayout, create_dir};
-use crate::{compile, dependencies, fingerprint, flags, sources};
+use crate::{compile, dependencies, flags, sources};
 
 /// The inputs to a build.
 pub struct BuildRequest<'a> {
@@ -111,33 +111,17 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     include_dirs.extend(library_build.include_dirs.iter().cloned());
     include_dirs.extend(request.toolchain.system_include_dirs());
 
-    // A change to the application's own compile inputs forces it to rebuild.
-    let app_cxx = flags::cxx_only_flags(&package.build);
-    let app_c = flags::c_only_flags(&package.build);
-    let language_flags: Vec<String> = app_cxx.iter().chain(app_c.iter()).cloned().collect();
-    let mut app_defines = flags::all_defines(&package.build, request.toolchain);
-    app_defines.extend(target_backend_defines.iter().cloned());
-    let fingerprint_value =
-        compose_fingerprint(&base_flags, &language_flags, &app_defines, &include_dirs);
-    let forced =
-        fingerprint::read(&layout.fingerprint()).as_deref() != Some(fingerprint_value.as_str());
-
     // Compile the application's sources.
     let app = compile::compile_package(
+        &package.name,
         &source_files,
         &package.build,
         &include_dirs,
         &settings,
-        forced,
         &layout,
     )?;
     let compiled = app.compiled + library_build.compiled;
-    let up_to_date = (source_files.len() - app.compiled) + library_build.up_to_date;
-    tracing::info!(
-        compiling = compiled,
-        up_to_date,
-        "compiling translation units"
-    );
+    let up_to_date = app.up_to_date + library_build.up_to_date;
 
     // Embed raw data files and collect every object to link.
     let build_backend = request.backends.build();
@@ -150,7 +134,7 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         || source_files
             .iter()
             .any(|source| source.language == CompileLanguage::Cpp);
-    if app.compiled > 0 || library_build.compiled > 0 || forced || !elf.exists() {
+    if compiled > 0 || !elf.exists() {
         let mut link_flags = request.toolchain.link_flags();
         link_flags.push(format!("-Wl,-Map,{}", elf.with_extension("map").display()));
         if profile_config
@@ -192,8 +176,6 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
             .map(|romfs| app_dir.join(romfs)),
     })?;
 
-    fingerprint::write(&layout.fingerprint(), &fingerprint_value)?;
-
     tracing::info!(
         artifact = %artifact.display(),
         compiled,
@@ -206,20 +188,6 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         compiled,
         up_to_date,
     })
-}
-
-/// Join the compile-affecting inputs into a stable fingerprint string.
-fn compose_fingerprint(
-    base: &[String],
-    cxx: &[String],
-    defines: &[String],
-    includes: &[PathBuf],
-) -> String {
-    let mut parts: Vec<String> = base.to_vec();
-    parts.extend(cxx.iter().cloned());
-    parts.extend(defines.iter().map(|define| format!("-D{define}")));
-    parts.extend(includes.iter().map(|dir| dir.display().to_string()));
-    parts.join("\n")
 }
 
 /// Resolve the application metadata, defaulting each field to the package's.

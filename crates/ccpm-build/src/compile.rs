@@ -1,8 +1,6 @@
 //! Compiling a package's sources into object files.
 //!
-//! Shared by the application build and by every library dependency built into
-//! a static archive, so both compose flags and skip up-to-date units the same
-//! way.
+//! The application and every static library dependency compile through this module.
 
 use std::path::PathBuf;
 
@@ -11,21 +9,18 @@ use ccpm_manifest::BuildConfig;
 use ccpm_toolchain::Toolchain;
 use rayon::prelude::*;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::layout::BuildLayout;
 use crate::sources::SourceFile;
 use crate::{fingerprint, flags};
 
-/// Inputs shared by every compile in one build: the toolchain, the backend,
-/// and the flags that do not vary between packages.
+/// The compile inputs every package of one build shares.
 pub(crate) struct CompileSettings<'a> {
-    /// Toolchain and profile flags applied to every unit (arch, `-O`, `-g`,
-    /// `-flto`).
+    /// Toolchain and profile flags applied to every unit (arch, `-O`, `-g`, `-flto`).
     pub base_flags: &'a [String],
-    /// Defines announcing the target and backend (`CCPM_TARGET_*`,
-    /// `CCPM_BACKEND_*`).
+    /// Defines announcing the target and backend (`CCPM_TARGET_*`, `CCPM_BACKEND_*`).
     pub target_backend_defines: &'a [String],
-    /// The toolchain, for per-language defaults and target defines.
+    /// The toolchain, for its target defines.
     pub toolchain: &'a dyn Toolchain,
     /// The backend executing the compile.
     pub build_backend: &'a dyn BuildBackend,
@@ -33,22 +28,24 @@ pub(crate) struct CompileSettings<'a> {
 
 /// The outcome of compiling a package's sources.
 pub(crate) struct Compiled {
-    /// Every object file, whether freshly compiled or already current.
+    /// Every object file, compiled by this run or already current.
     pub objects: Vec<PathBuf>,
-    /// How many units were (re)compiled this run.
+    /// How many units this run compiled.
     pub compiled: usize,
+    /// How many units were already up to date.
+    pub up_to_date: usize,
 }
 
-/// Compile a package's sources into objects under `layout`, composing the
-/// language flags and defines from the package's own build config over the
-/// shared settings. When `forced`, every unit recompiles regardless of
-/// staleness.
+/// Compile a package's sources into objects under `layout`.
+///
+/// Language flags and defines come from the package's own build config, over the shared settings.
+/// Every stale unit is attempted, and the first failure is returned once all have run.
 pub(crate) fn compile_package(
+    package_name: &str,
     sources: &[SourceFile],
     build: &BuildConfig,
     include_dirs: &[PathBuf],
     settings: &CompileSettings<'_>,
-    forced: bool,
     layout: &BuildLayout,
 ) -> Result<Compiled> {
     let cxx_flags = flags::cxx_only_flags(build);
@@ -77,17 +74,46 @@ pub(crate) fn compile_package(
 
     let stale: Vec<&CompileUnit> = units
         .iter()
-        .filter(|unit| forced || fingerprint::is_stale(&unit.source, &unit.object))
+        .filter(|unit| fingerprint::unit_is_stale(unit))
         .collect();
     let compiled = stale.len();
-    stale
+    let up_to_date = units.len() - compiled;
+    tracing::info!(
+        package = package_name,
+        compiling = compiled,
+        up_to_date,
+        units = units.len(),
+        "compiling translation units",
+    );
+    let failures: Vec<(&CompileUnit, Error)> = stale
         .par_iter()
-        .map(|unit| {
-            tracing::debug!(source = %unit.source.display(), "compiling unit");
-            settings.build_backend.compile(unit).map(|_| ())
+        .filter_map(|unit| {
+            compile_unit(unit, settings.build_backend)
+                .err()
+                .map(|error| (*unit, error))
         })
-        .collect::<core::result::Result<Vec<()>, ccpm_backend::Error>>()?;
+        .collect();
+    for (unit, error) in &failures {
+        tracing::error!(source = %unit.source.display(), %error, "unit failed to compile");
+    }
+    if let Some((_, error)) = failures.into_iter().next() {
+        return Err(error);
+    }
 
     let objects = units.iter().map(|unit| unit.object.clone()).collect();
-    Ok(Compiled { objects, compiled })
+    Ok(Compiled {
+        objects,
+        compiled,
+        up_to_date,
+    })
+}
+
+/// Compile one unit and record the inputs that built its object.
+fn compile_unit(unit: &CompileUnit, backend: &dyn BuildBackend) -> Result<()> {
+    tracing::debug!(source = %unit.source.display(), "compiling unit");
+    let record = fingerprint::unit_record(&unit.object);
+    // An empty record matches no unit, so an interrupted compile leaves this one stale.
+    fingerprint::write(&record, "")?;
+    backend.compile(unit)?;
+    fingerprint::write(&record, &fingerprint::unit_inputs(unit))
 }

@@ -1,8 +1,10 @@
 //! Incremental-build staleness checks.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use ccpm_backend::CompileUnit;
 
 use crate::error::{Error, Result};
 
@@ -20,22 +22,39 @@ fn depfile_prerequisites(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Read the stored compile-flag fingerprint, if one exists.
+/// Read a stored record, if one exists.
 pub(crate) fn read(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-/// Store the compile-flag fingerprint.
-pub(crate) fn write(path: &Path, fingerprint: &str) -> Result<()> {
-    fs::write(path, fingerprint).map_err(|source| Error::Io {
+/// Store a record.
+pub(crate) fn write(path: &Path, record: &str) -> Result<()> {
+    fs::write(path, record).map_err(|source| Error::Io {
         path: path.to_path_buf(),
         source,
     })
 }
 
-/// Whether an object must be recompiled because it is missing or older than
-/// its source or any header recorded in its depfile.
-pub(crate) fn is_stale(source: &Path, object: &Path) -> bool {
+/// Whether a unit must be compiled.
+///
+/// Its object is outdated, or was built from other inputs than the unit carries.
+pub(crate) fn unit_is_stale(unit: &CompileUnit) -> bool {
+    is_stale(&unit.source, &unit.object)
+        || read(&unit_record(&unit.object)).as_deref() != Some(unit_inputs(unit).as_str())
+}
+
+/// The path of the record of the inputs that built an object.
+pub(crate) fn unit_record(object: &Path) -> PathBuf {
+    object.with_extension("inputs")
+}
+
+/// The record text of a unit, covering every field handed to the compiler.
+pub(crate) fn unit_inputs(unit: &CompileUnit) -> String {
+    format!("{unit:?}")
+}
+
+/// Whether an object is missing or older than its source or a header in its depfile.
+fn is_stale(source: &Path, object: &Path) -> bool {
     let Some(object_time) = modified(object) else {
         return true;
     };
