@@ -11,6 +11,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use ccpm_http::{ByteLimit, DEFAULT_DECOMPRESSED_LIMIT};
+use ccpm_logging::LogFormat;
 use clap::Parser;
 
 use crate::environment::Environment;
@@ -26,10 +27,22 @@ struct Cli {
         default_value_t = DEFAULT_DECOMPRESSED_LIMIT.bytes(),
     )]
     max_decompressed_bytes: u64,
+    /// The log filter directive (a level like `info`, or a target directive like
+    /// `ccpm_pacman=debug`).
+    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG", default_value = "info")]
+    log_level: String,
+    /// How log records are rendered on standard error.
+    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG_FORMAT", default_value = "human")]
+    log_format: LogFormat,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // Standard output carries the protocol: the subscriber writes to standard error only.
+    if let Err(error) = ccpm_logging::init(&cli.log_level, cli.log_format) {
+        return fail(&format!("{:#}", anyhow::Error::new(error)));
+    }
+    tracing::debug!(version = env!("CARGO_PKG_VERSION"), "ccpm-plugin-dkpm started");
     let mut environment = match Environment::discover() {
         Ok(environment) => environment,
         Err(error) => return fail(&format!("{error:#}")),

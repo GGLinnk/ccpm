@@ -1,0 +1,92 @@
+//! The plugin executable, driven over its standard streams as ccpm drives it.
+
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+use ccpm_plugin_protocol::{
+    Error, Hello, PROTOCOL_VERSION, Ready, Response, read_message, write_message,
+};
+use tempfile::TempDir;
+
+/// Run the plugin on `input` in an empty home directory, until it exits.
+fn run(arguments: &[&str], environment: &[(&str, &str)], input: &[u8]) -> Output {
+    let home = TempDir::new().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ccpm-plugin-dkpm"));
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("CCPM_") {
+            command.env_remove(name);
+        }
+    }
+    let mut child = command
+        .args(arguments)
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .envs(environment.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The host's handshake followed by `frames`.
+fn session(frames: &[u8]) -> Vec<u8> {
+    let mut input = Vec::new();
+    write_message(
+        &mut input,
+        &Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    )
+    .unwrap();
+    input.extend_from_slice(frames);
+    input
+}
+
+/// The replies following the handshake, when standard output holds protocol frames only.
+fn replies(mut stdout: &[u8]) -> Vec<Response> {
+    let _ready: Ready = read_message(&mut stdout).unwrap();
+    let mut replies = Vec::new();
+    while !stdout.is_empty() {
+        let reply: Result<Response, Error> = read_message(&mut stdout);
+        replies.push(reply.expect("standard output holds protocol frames only"));
+    }
+    replies
+}
+
+#[test]
+fn a_host_closing_between_requests_ends_the_plugin_successfully() {
+    let output = run(&[], &[], &session(&[]));
+    assert!(output.status.success(), "{output:?}");
+    assert!(replies(&output.stdout).is_empty());
+}
+
+#[test]
+fn logs_the_tls_provider_to_standard_error_only() {
+    let output = run(&[], &[], &session(&[]));
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("TLS provider"), "{stderr}");
+    assert!(replies(&output.stdout).is_empty());
+}
+
+#[test]
+fn takes_its_log_filter_from_its_own_option_and_variable() {
+    let by_option = run(&["--log-level", "off"], &[], &session(&[]));
+    let by_variable = run(&[], &[("CCPM_PLUGIN_DKPM_LOG", "off")], &session(&[]));
+
+    for output in [by_option, by_variable] {
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}
+
+#[test]
+fn never_reads_rust_log() {
+    let output = run(&[], &[("RUST_LOG", "off")], &session(&[]));
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("TLS provider"), "{stderr}");
+}

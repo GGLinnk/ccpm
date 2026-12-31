@@ -660,11 +660,14 @@ dependencies = [
  "ccpm-backend",
  "ccpm-core",
  "ccpm-http",
+ "ccpm-logging",
  "ccpm-plugin-protocol",
  "ccpm-toolchain",
  "clap",
  "dkpm-backend",
  "dkpm-toolchain",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
