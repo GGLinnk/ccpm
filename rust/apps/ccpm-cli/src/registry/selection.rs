@@ -123,6 +123,15 @@ mod tests {
     }
 
     #[test]
+    fn falls_back_to_the_built_in_registry() {
+        let empty = TempDir::new().unwrap();
+
+        let chosen = publish_registry(None, empty.path(), empty.path()).unwrap();
+
+        assert_eq!(chosen.root(), DEFAULT_REGISTRY);
+    }
+
+    #[test]
     fn login_never_takes_the_registry_of_a_project() {
         let project = configured("https://project.invalid");
         let home = TempDir::new().unwrap();
