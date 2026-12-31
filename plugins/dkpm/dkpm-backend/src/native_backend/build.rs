@@ -209,6 +209,26 @@ mod tests {
     }
 
     #[test]
+    fn link_command_places_archives_after_objects_and_before_libraries() {
+        let (_temp, backend) = backend();
+        let spec = LinkSpec {
+            output: "app.elf".into(),
+            library_dirs: Vec::new(),
+            libraries: vec!["nx".to_owned()],
+            archives: vec!["libuser.a".into(), "libshared.a".into()],
+            flags: Vec::new(),
+            link_with_cxx: true,
+        };
+        let command = backend.link_command(&[PathBuf::from("main.o")], &spec);
+
+        let args = args(&command);
+        let position = |wanted: &str| args.iter().position(|arg| arg == wanted).unwrap();
+        assert!(position("main.o") < position("libuser.a"));
+        assert!(position("libuser.a") < position("libshared.a"));
+        assert!(position("libshared.a") < position("-lnx"));
+    }
+
+    #[test]
     fn archive_starts_from_an_absent_library() {
         let (temp, backend) = backend();
         let output = temp.path().join("libfoo.a");

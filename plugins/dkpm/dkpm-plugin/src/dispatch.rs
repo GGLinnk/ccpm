@@ -301,6 +301,18 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_request_is_answered_by_the_build_backend() {
+        let request = Request::Archive {
+            objects: vec![PathBuf::from("a.o")],
+            output: PathBuf::from("libfoo.a"),
+        };
+
+        let response = dispatch(&request, &capabilities());
+
+        assert_eq!(response, Ok(Reply::Artifact(PathBuf::from("libfoo.a"))));
+    }
+
+    #[test]
     fn package_requests_work_without_a_toolchain() {
         let response = dispatch(
             &Request::Installed {

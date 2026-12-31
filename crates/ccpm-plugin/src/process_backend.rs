@@ -329,6 +329,22 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_request_carries_its_objects_and_output() {
+        let backend = connect_fake(|request| match request {
+            Request::Archive { objects, output } if objects == [PathBuf::from("a.o")] => {
+                Ok(Reply::Artifact(output))
+            }
+            _ => Err(RemoteError::failed("unexpected request")),
+        });
+
+        let archive = backend
+            .archive(&[PathBuf::from("a.o")], Path::new("libfoo.a"))
+            .unwrap();
+
+        assert_eq!(archive, PathBuf::from("libfoo.a"));
+    }
+
+    #[test]
     fn a_plugin_error_surfaces_as_a_backend_error() {
         let backend = connect_fake(|_| Err(RemoteError::failed("the index is offline")));
         let error = backend.refresh_indexes().unwrap_err();

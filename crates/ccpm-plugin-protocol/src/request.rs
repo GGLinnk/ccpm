@@ -83,7 +83,7 @@ pub enum Request {
 
 #[cfg(test)]
 mod tests {
-    use ccpm_backend::{CompileLanguage, CompileUnit};
+    use ccpm_backend::{CompileLanguage, CompileUnit, LinkSpec};
 
     use super::*;
     use crate::frame::{read_message, write_message};
@@ -106,6 +106,36 @@ mod tests {
         let mut cursor = buffer.as_slice();
         let read: Request = read_message(&mut cursor).unwrap();
         assert_eq!(read, request);
+    }
+
+    #[test]
+    fn an_archive_request_survives_a_frame_round_trip() {
+        let request = Request::Archive {
+            objects: vec![PathBuf::from("target/a.o"), PathBuf::from("target/b.o")],
+            output: PathBuf::from("target/libfoo.a"),
+        };
+        let mut buffer = Vec::new();
+        write_message(&mut buffer, &request).unwrap();
+
+        let mut cursor = buffer.as_slice();
+        assert_eq!(read_message::<_, Request>(&mut cursor).unwrap(), request);
+    }
+
+    #[test]
+    fn a_link_without_archives_omits_the_field_and_reads_back_empty() {
+        let spec = LinkSpec {
+            output: PathBuf::from("app.elf"),
+            library_dirs: Vec::new(),
+            libraries: Vec::new(),
+            archives: Vec::new(),
+            flags: Vec::new(),
+            link_with_cxx: false,
+        };
+
+        let json = serde_json::to_string(&spec).unwrap();
+
+        assert!(!json.contains("archives"), "{json}");
+        assert_eq!(serde_json::from_str::<LinkSpec>(&json).unwrap(), spec);
     }
 
     #[test]
