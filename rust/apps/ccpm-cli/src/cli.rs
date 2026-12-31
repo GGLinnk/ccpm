@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use ccpm_logging::LogFormat;
 use clap::{Parser, Subcommand};
 
 /// Project and package manager for devkitPro.
@@ -11,6 +12,13 @@ pub struct Cli {
     /// The subcommand to run.
     #[command(subcommand)]
     pub command: Command,
+    /// The log filter directive (a level like `info`, or a target directive like
+    /// `ccpm_build=debug`).
+    #[arg(long, env = "CCPM_LOG", default_value = "info", global = true)]
+    pub log_level: String,
+    /// How log records are rendered on standard error.
+    #[arg(long, env = "CCPM_LOG_FORMAT", default_value = "human", global = true)]
+    pub log_format: LogFormat,
 }
 
 /// The ccpm subcommands.

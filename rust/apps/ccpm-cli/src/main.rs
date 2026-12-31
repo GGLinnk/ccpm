@@ -5,13 +5,16 @@ mod commands;
 mod config;
 mod context;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 
 use crate::cli::{Cli, Command};
 
 fn main() -> Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    ccpm_logging::init(&cli.log_level, cli.log_format).context("initializing logging")?;
+    tracing::debug!(version = env!("CARGO_PKG_VERSION"), "ccpm started");
+    match cli.command {
         Command::New(args) => commands::new::run(&args),
         Command::Init(args) => commands::init::run(&args),
         Command::Build(args) => commands::build::run(&args),
