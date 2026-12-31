@@ -7,11 +7,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
 	plugins: [
-		paraglideVitePlugin({
-			project: './project.inlang',
-			outdir: './src/lib/paraglide',
-			strategy: ['cookie', 'preferredLanguage', 'baseLocale']
-		}),
+		paraglideVitePlugin({ project: './project.inlang' }),
 		tailwindcss(),
 		sveltekit({ preprocess: vitePreprocess(), adapter: adapter() })
 	]
