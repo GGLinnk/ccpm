@@ -7,9 +7,11 @@
 mod digest;
 mod error;
 mod execute;
+mod lock;
 mod orchestrate;
 mod plan;
 
 pub use error::{Error, Result};
-pub use orchestrate::{BuildReport, BuildRequest, build};
+pub use lock::{merge_lockfiles, resolve_project, write_lockfile};
+pub use orchestrate::{BuildReport, BuildRequest, BuiltPackage, TargetBuild, build};
 pub use plan::BuildLayout;

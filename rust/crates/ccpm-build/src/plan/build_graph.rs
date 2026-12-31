@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 use crate::plan::BuildStep;
@@ -35,6 +35,19 @@ impl BuildGraph {
                 output: entry.key().clone(),
             }),
         }
+    }
+
+    /// A file that this graph and `other` each make by a different step.
+    pub(crate) fn conflicting_output(&self, other: &BuildGraph) -> Option<&Path> {
+        self.producers
+            .iter()
+            .find(|(output, index)| {
+                other
+                    .producers
+                    .get(*output)
+                    .is_some_and(|theirs| other.steps[*theirs].action != self.steps[**index].action)
+            })
+            .map(|(output, _)| output.as_path())
     }
 
     /// Every step, in an order that runs each after those it needs.

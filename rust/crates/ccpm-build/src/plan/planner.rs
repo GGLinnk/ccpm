@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 
 use ccpm_backend::{AppMetadata, CompileLanguage, CompileUnit, LinkSpec, PackageRequest};
 use ccpm_core::Profile;
-use ccpm_manifest::{BuildConfig, Dependency, MergeMode, Package};
+use ccpm_manifest::{BuildConfig, Dependency, MergeMode, Package, PathDependency};
 use ccpm_workspace::LoadedPackage;
 
 use crate::error::{Error, Result};
-use crate::plan::path_graph::PathDependencies;
+use crate::plan::path_graph::{DirectorySpellings, PathDependencies};
 use crate::plan::sources::{SourceFile, collect_sources, discover_app_sources};
-use crate::plan::{BuildGraph, BuildStep, PlanSettings, StepAction, application_package, flags};
+use crate::plan::{BuildGraph, BuildStep, PlanSettings, StepAction, flags};
 
 /// Adds the packages of one build to a graph whose outputs share one directory.
 pub(crate) struct Planner<'a> {
@@ -21,6 +21,7 @@ pub(crate) struct Planner<'a> {
     base_flags: Vec<String>,
     /// Defines announcing the target and backend (`CCPM_TARGET_*`, `CCPM_BACKEND_*`).
     target_backend_defines: Vec<String>,
+    spellings: DirectorySpellings,
     graph: BuildGraph,
 }
 
@@ -56,8 +57,47 @@ impl<'a> Planner<'a> {
             settings,
             base_flags,
             target_backend_defines,
+            spellings: DirectorySpellings::default(),
             graph: BuildGraph::default(),
         }
+    }
+
+    /// Name these directories as they are spelled here, wherever a dependency reaches one.
+    pub(crate) fn spell_as<'d>(
+        &mut self,
+        directories: impl Iterator<Item = &'d Path>,
+    ) -> Result<()> {
+        for directory in directories {
+            self.spellings.of(directory).map_err(|source| Error::Io {
+                path: directory.to_path_buf(),
+                source,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Add a library and those it depends on.
+    ///
+    /// Returns its static archive, none when its sources are merged into its consumers.
+    pub(crate) fn add_library(&mut self, library: &LoadedPackage) -> Result<Option<PathBuf>> {
+        let itself = Dependency::Path(PathDependency {
+            path: library.root().to_path_buf(),
+            links: None,
+        });
+        let declared = BTreeMap::from([(library.name().to_owned(), itself)]);
+        let dependencies = PathDependencies::walk(
+            &declared,
+            library.root(),
+            self.settings.target,
+            &mut self.spellings,
+        )?;
+        self.add_libraries(&dependencies)?;
+        let merged = library
+            .manifest()
+            .lib
+            .as_ref()
+            .is_some_and(|table| table.merge == MergeMode::Source);
+        Ok((!merged).then(|| self.settings.layout.archive_for(library.name())))
     }
 
     /// Add an application and the libraries it reaches.
@@ -67,10 +107,15 @@ impl<'a> Planner<'a> {
         &mut self,
         application: &LoadedPackage,
     ) -> Result<PackageRequest> {
-        let package = application_package(application)?;
+        let package = application.package();
         let manifest = application.manifest();
         let root = application.root();
-        let dependencies = PathDependencies::walk(manifest, root, self.settings.target)?;
+        let dependencies = PathDependencies::walk(
+            &manifest.dependencies_for(self.settings.target),
+            root,
+            self.settings.target,
+            &mut self.spellings,
+        )?;
         let exported = dependencies.include_dirs();
         let libraries = self.add_libraries(&dependencies)?;
         let own_dirs: Vec<PathBuf> = package

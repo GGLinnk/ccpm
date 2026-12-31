@@ -6,7 +6,7 @@ use std::fs;
 use ccpm_backend::{BuildBackend, Diagnostic};
 use rayon::prelude::*;
 
-use crate::error::{Error, Result, reject_failed_steps};
+use crate::error::{Error, Result};
 use crate::execute::{Execution, kept_diagnostics, staleness};
 use crate::plan::{BuildGraph, BuildStep, StepAction};
 
@@ -27,15 +27,11 @@ enum Outcome {
 /// A failed step keeps the steps needing it from running, and the others still run.
 /// What the tools of a step report reaches `report` as soon as the step ends.
 /// An up-to-date step reports again what its tools reported when they made its output.
-///
-/// # Errors
-///
-/// The failure of the one step that failed, or [`Error::StepsFailed`] holding each of them.
 pub(crate) fn execute(
     graph: &BuildGraph,
     backend: &dyn BuildBackend,
     report: &(dyn Fn(&Diagnostic) + Sync),
-) -> Result<Execution> {
+) -> Execution {
     let mut outcomes = vec![Outcome::Current; graph.steps().len()];
     let mut failures: BTreeMap<usize, Error> = BTreeMap::new();
     let mut execution = Execution::default();
@@ -91,8 +87,15 @@ pub(crate) fn execute(
             }
         }
     }
-    reject_failed_steps(failures.into_values().collect())?;
-    Ok(execution)
+    execution.unmade = graph
+        .steps()
+        .iter()
+        .zip(&outcomes)
+        .filter(|(_, outcome)| **outcome == Outcome::Unmade)
+        .map(|(step, _)| step.action.output().to_path_buf())
+        .collect();
+    execution.failures = failures.into_values().collect();
+    execution
 }
 
 /// Count and log the units of each package that a wave compiles.

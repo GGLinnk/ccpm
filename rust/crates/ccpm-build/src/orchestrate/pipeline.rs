@@ -1,71 +1,87 @@
 //! The build orchestrator.
 
-use ccpm_manifest::LockedSource;
+use ccpm_manifest::{LockedSource, Lockfile};
 
-use crate::error::Result;
-use crate::execute::execute;
+use crate::error::{Error, Result, reject_failed_steps};
+use crate::lock::{merge_lockfiles, resolve_project, write_lockfile};
+use crate::orchestrate::target_plan::TargetPlan;
 use crate::orchestrate::{BuildReport, BuildRequest};
-use crate::plan::{BuildLayout, PlanSettings, Planner, application_package};
 
-/// Build an application package end to end, producing its packaged artifact.
+/// Build the selected packages of a project, producing the artifacts of its applications.
+///
+/// # Errors
+///
+/// Resolution and planning failures stop the build before any step runs.
+/// A failed step or packaging leaves the others running, and each is reported.
 pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
-    let manifest = request.package.manifest();
-    let app_dir = request.package.root();
-    let package = application_package(request.package)?;
+    let project = request.project;
+    let _span = tracing::info_span!(
+        "build",
+        root = %project.root().display(),
+        profile = ?request.profile,
+    )
+    .entered();
 
-    let _span =
-        tracing::info_span!("build", package = %package.name, profile = ?request.profile).entered();
-
-    // Resolve dependencies and write the lockfile.
-    let build_target = request.toolchain.target();
-    let lockfile =
-        ccpm_resolver::resolve(manifest, app_dir, &build_target, request.backends.package())?;
-    lockfile.write_to_path(app_dir.join("ccpm.lock"))?;
+    // Resolve the dependencies of the whole project and write its one lockfile.
+    let locks: Vec<Lockfile> = request
+        .targets
+        .iter()
+        .map(|build| resolve_project(project, &build.toolchain.target(), build.backends.package()))
+        .collect::<Result<_>>()?;
+    write_lockfile(project, &merge_lockfiles(locks.iter().cloned()))?;
 
     // Verify every required registry package is installed.
-    let registry_packages: Vec<String> = lockfile
-        .packages
+    for (build, lock) in request.targets.iter().zip(&locks) {
+        let registry_packages: Vec<String> = lock
+            .packages
+            .iter()
+            .filter(|locked| matches!(locked.source, LockedSource::Registry { .. }))
+            .map(|locked| locked.name.clone())
+            .collect();
+        build
+            .backends
+            .package()
+            .ensure_installed(&registry_packages)?;
+    }
+
+    // Plan every target before running any, so that no plan finds half of a build made.
+    let profile_config = project.effective_profile(request.profile);
+    let plans: Vec<TargetPlan<'_>> = request
+        .targets
         .iter()
-        .filter(|locked| matches!(locked.source, LockedSource::Registry { .. }))
-        .map(|locked| locked.name.clone())
-        .collect();
-    request
-        .backends
-        .package()
-        .ensure_installed(&registry_packages)?;
+        .map(|build| TargetPlan::new(project, request.profile, &profile_config, build))
+        .collect::<Result<_>>()?;
+    reject_shared_outputs(&plans)?;
 
-    let layout = BuildLayout::new(app_dir, &build_target, request.profile);
-    let profile_config = request.package.effective_profile(request.profile);
-    let mut planner = Planner::new(PlanSettings {
-        target: &build_target,
-        profile: request.profile,
-        profile_config: &profile_config,
-        toolchain: request.toolchain,
-        backend: request.backends.build().kind(),
-        layout: &layout,
-    });
-    let packaging = planner.add_application(request.package)?;
-    let execution = execute(
-        &planner.finish(),
-        request.backends.build(),
-        request.on_diagnostic,
-    )?;
-
-    // Package the linked executable into the target's final artifact.
-    let packaged = request.backends.packaging().package(&packaging)?;
-    packaged.diagnostics.iter().for_each(request.on_diagnostic);
-    let artifact = packaged.path;
+    let mut report = BuildReport::default();
+    let mut failures = Vec::new();
+    for plan in plans {
+        plan.run(request, &mut report, &mut failures);
+    }
+    reject_failed_steps(failures)?;
 
     tracing::info!(
-        artifact = %artifact.display(),
-        compiled = execution.compiled,
-        up_to_date = execution.up_to_date,
+        packages = report.packages.len(),
+        compiled = report.compiled,
+        up_to_date = report.up_to_date,
         "build complete",
     );
-    Ok(BuildReport {
-        artifact,
-        elf: packaging.executable,
-        compiled: execution.compiled,
-        up_to_date: execution.up_to_date,
-    })
+    Ok(report)
+}
+
+/// Refuse two backends of one target that would each make the same file their own way.
+fn reject_shared_outputs(plans: &[TargetPlan<'_>]) -> Result<()> {
+    for (index, plan) in plans.iter().enumerate() {
+        for other in plans[index + 1..]
+            .iter()
+            .filter(|other| other.target == plan.target)
+        {
+            if let Some(output) = plan.graph.conflicting_output(&other.graph) {
+                return Err(Error::ConflictingOutput {
+                    output: output.to_path_buf(),
+                });
+            }
+        }
+    }
+    Ok(())
 }

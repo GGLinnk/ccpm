@@ -17,6 +17,7 @@ ccpm-manifest.workspace = true
 ccpm-resolver.workspace = true
 ccpm-toolchain.workspace = true
 ccpm-workspace.workspace = true
+pathdiff.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

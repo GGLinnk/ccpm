@@ -8,13 +8,6 @@ use ccpm_core::error_chain;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// `ccpm build` was run against a manifest that declares no application.
-    #[error("manifest at {manifest_path} does not declare an application package")]
-    NotAnApplication {
-        /// The manifest that lacked an `[package]` with `kind = "app"`.
-        manifest_path: PathBuf,
-    },
-
     /// A declared source or data directory does not exist.
     #[error("build input directory {path} does not exist")]
     MissingInputDir {
@@ -55,6 +48,16 @@ pub enum Error {
         /// The file the step was making.
         output: PathBuf,
         /// What the step failed on.
+        #[source]
+        cause: Box<Error>,
+    },
+
+    /// The executable of an application could not be packaged.
+    #[error("{package} could not be packaged")]
+    PackagingFailed {
+        /// The application package.
+        package: String,
+        /// What the packaging failed on.
         #[source]
         cause: Box<Error>,
     },

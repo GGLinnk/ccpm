@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ccpm_backend::BackendSet;
-use ccpm_build::{BuildReport, BuildRequest, Error, build};
-use ccpm_core::Profile;
-use ccpm_workspace::LoadedPackage;
+use ccpm_build::{BuildReport, BuildRequest, Error, TargetBuild, build};
+use ccpm_core::{BackendKind, Profile};
+use ccpm_workspace::{Project as Workspace, Selection};
 use tempfile::TempDir;
 
 use super::Stage;
@@ -103,21 +103,78 @@ impl Project {
 
     /// Build the application with the dev profile.
     pub fn build(&self) -> Result<BuildReport, Error> {
-        let package = LoadedPackage::discover(self.root.path()).unwrap();
-        let backends = BackendSet::new(
+        self.build_from("", Selection::default())
+    }
+
+    /// Build what `selection` names from the directory `relative`, with the dev profile.
+    pub fn build_from(
+        &self,
+        relative: &str,
+        selection: Selection<'_>,
+    ) -> Result<BuildReport, Error> {
+        let project = Workspace::discover(&self.path(relative)).unwrap();
+        let selected = project.select(&selection).unwrap();
+        let backends = self.backends(BackendKind::native());
+        self.run(
+            &project,
+            &[TargetBuild {
+                toolchain: &MockToolchain,
+                backends: &backends,
+                packages: &selected.packages,
+            }],
+        )
+    }
+
+    /// Build two named members for the mock toolchain's target, each with its own backend.
+    pub fn build_with_two_backends(&self, members: [&str; 2]) -> Result<BuildReport, Error> {
+        let project = Workspace::discover(self.root.path()).unwrap();
+        let chosen = members.map(|name| {
+            let packages = [name.to_owned()];
+            let selection = Selection {
+                packages: &packages,
+                ..Selection::default()
+            };
+            project.select(&selection).unwrap().packages
+        });
+        let first = self.backends(BackendKind::native());
+        let second = self.backends(BackendKind::new("other").unwrap());
+        self.run(
+            &project,
+            &[
+                TargetBuild {
+                    toolchain: &MockToolchain,
+                    backends: &first,
+                    packages: &chosen[0],
+                },
+                TargetBuild {
+                    toolchain: &MockToolchain,
+                    backends: &second,
+                    packages: &chosen[1],
+                },
+            ],
+        )
+    }
+
+    /// The mock backends, the build backend going by `kind`.
+    fn backends(&self, kind: BackendKind) -> BackendSet {
+        BackendSet::new(
             Box::new(MockPackage),
             Box::new(MockBuild {
+                kind,
                 link_fails: Arc::clone(&self.link_fails),
                 interrupted: Arc::clone(&self.interrupted),
             }),
             Box::new(MockPackaging),
             Box::new(MockDebug),
-        );
+        )
+    }
+
+    /// Run a dev build of `targets`, keeping what its tools report.
+    fn run(&self, project: &Workspace, targets: &[TargetBuild<'_>]) -> Result<BuildReport, Error> {
         build(&BuildRequest {
-            package: &package,
+            project,
             profile: Profile::Dev,
-            toolchain: &MockToolchain,
-            backends: &backends,
+            targets,
             on_diagnostic: &|diagnostic| {
                 self.reported.lock().unwrap().push(diagnostic.text.clone());
             },

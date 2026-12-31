@@ -1,6 +1,7 @@
 //! The application build pipeline, driven through `ccpm_build::build` with mock tools.
 
 mod support;
+mod workspace_members;
 
 use std::fs;
 use std::path::Path;
@@ -357,8 +358,11 @@ fn builds_an_application_into_an_nro() {
     let report = project.build().unwrap();
 
     assert_eq!(report.compiled, 2);
-    assert!(report.artifact.is_file());
-    assert!(report.elf.is_file());
+    let [built] = report.packages.as_slice() else {
+        panic!("expected one package, got {:?}", report.packages);
+    };
+    assert!(built.artifact.is_file());
+    assert!(built.executable.as_ref().unwrap().is_file());
     assert!(project.path("ccpm.lock").is_file());
     assert!(project.output("deps/libdisplaylib.a").is_file());
     assert_eq!(project.linked_archives(), ["libdisplaylib.a"]);

@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ccpm_core::Target;
-use ccpm_manifest::{Dependency, MANIFEST_FILE_NAME, Manifest, one_spelling};
+use ccpm_manifest::{Dependency, MANIFEST_FILE_NAME, Manifest};
 
 use crate::error::{Error, Result};
-use crate::plan::path_graph::PathPackage;
+use crate::plan::path_graph::{DirectorySpellings, PathPackage};
 
 /// The path dependencies of a consumer, transitively.
 pub(in crate::plan) struct PathDependencies {
@@ -18,19 +18,23 @@ pub(in crate::plan) struct PathDependencies {
 }
 
 impl PathDependencies {
-    /// Every path dependency of `manifest`, transitively, each package name once.
+    /// Every path dependency among `declared`, transitively, each package name once.
+    ///
+    /// `manifest_dir` is that of the manifest declaring them.
     pub(in crate::plan) fn walk(
-        manifest: &Manifest,
+        declared: &BTreeMap<String, Dependency>,
         manifest_dir: &Path,
         target: &Target,
+        spellings: &mut DirectorySpellings,
     ) -> Result<Self> {
         let mut walk = PathWalk {
             target,
+            spellings,
             visited: BTreeMap::new(),
             packages: Vec::new(),
             finished: Vec::new(),
         };
-        walk.visit(manifest, manifest_dir)?;
+        walk.visit(declared, manifest_dir)?;
         // A static linker reads each archive once, so a shared package follows all of its users.
         walk.finished.reverse();
         Ok(PathDependencies {
@@ -88,9 +92,25 @@ impl PathDependencies {
     }
 }
 
+/// The directory of each package reached by path from `declared`, under its name.
+pub(crate) fn path_directories(
+    declared: &BTreeMap<String, Dependency>,
+    manifest_dir: &Path,
+    target: &Target,
+) -> Result<BTreeMap<String, PathBuf>> {
+    let mut spellings = DirectorySpellings::default();
+    let walked = PathDependencies::walk(declared, manifest_dir, target, &mut spellings)?;
+    Ok(walked
+        .packages
+        .into_iter()
+        .map(|reached| (reached.package.name, reached.directory))
+        .collect())
+}
+
 /// The state of one walk over a consumer's path dependencies.
 struct PathWalk<'a> {
     target: &'a Target,
+    spellings: &'a mut DirectorySpellings,
     /// Package name to index into `packages`.
     visited: BTreeMap<String, usize>,
     packages: Vec<PathPackage>,
@@ -99,12 +119,16 @@ struct PathWalk<'a> {
 }
 
 impl PathWalk<'_> {
-    /// Record the path dependencies of one manifest, then theirs.
+    /// Record the path dependencies among those one manifest declares, then theirs.
     ///
     /// Returns the indices of the manifest's own path dependencies.
-    fn visit(&mut self, manifest: &Manifest, manifest_dir: &Path) -> Result<Vec<usize>> {
+    fn visit(
+        &mut self,
+        dependencies: &BTreeMap<String, Dependency>,
+        manifest_dir: &Path,
+    ) -> Result<Vec<usize>> {
         let mut direct = Vec::new();
-        for dependency in manifest.dependencies_for(self.target).values() {
+        for dependency in dependencies.values() {
             let Dependency::Path(path_dependency) = dependency else {
                 continue;
             };
@@ -121,20 +145,24 @@ impl PathWalk<'_> {
                 continue;
             }
             // One spelling for each directory, so every consumer plans the same steps.
-            let directory = one_spelling(&declared).map_err(|source| Error::Io {
+            let directory = self.spellings.of(&declared).map_err(|source| Error::Io {
                 path: declared,
                 source,
             })?;
             let index = self.packages.len();
             self.visited.insert(package.name.clone(), index);
+            let declared = dependency_manifest.dependencies_for(self.target);
+            // The package takes its index before what it declares takes theirs.
             self.packages.push(PathPackage {
                 package,
                 directory: directory.clone(),
-                library: dependency_manifest.lib.clone(),
-                declared: dependency_manifest.dependencies_for(self.target),
+                library: dependency_manifest.lib,
+                declared: BTreeMap::new(),
                 dependencies: Vec::new(),
             });
-            self.packages[index].dependencies = self.visit(&dependency_manifest, &directory)?;
+            let dependencies = self.visit(&declared, &directory)?;
+            self.packages[index].dependencies = dependencies;
+            self.packages[index].declared = declared;
             self.finished.push(index);
             direct.push(index);
         }
@@ -172,7 +200,9 @@ mod tests {
             .map(|dependency| format!("{dependency} = {{ path = \"{dependency}\" }}\n"))
             .collect();
         let consumer = Manifest::from_toml_str(&format!("[dependencies]\n{table}")).unwrap();
-        PathDependencies::walk(&consumer, root, &Target::new("switch").unwrap())
+        let mut spellings = DirectorySpellings::default();
+        let switch = Target::new("switch").unwrap();
+        PathDependencies::walk(&consumer.dependencies, root, &switch, &mut spellings)
     }
 
     #[test]

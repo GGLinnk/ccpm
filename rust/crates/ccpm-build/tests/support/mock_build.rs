@@ -15,6 +15,7 @@ use super::{COMPILE_ERROR, COMPILE_WARNING, PARTIAL_OUTPUT, Stage};
 
 /// A build backend that records each request into the output it produces.
 pub(super) struct MockBuild {
+    pub(super) kind: BackendKind,
     pub(super) link_fails: Arc<AtomicBool>,
     pub(super) interrupted: Arc<Mutex<Option<Stage>>>,
 }
@@ -32,7 +33,7 @@ impl MockBuild {
 
 impl BuildBackend for MockBuild {
     fn kind(&self) -> BackendKind {
-        BackendKind::native()
+        self.kind.clone()
     }
 
     fn compile(&self, unit: &CompileUnit) -> BackendResult<BuiltFile> {

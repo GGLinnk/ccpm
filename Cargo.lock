@@ -216,6 +216,7 @@ dependencies = [
  "ccpm-resolver",
  "ccpm-toolchain",
  "ccpm-workspace",
+ "pathdiff",
  "rayon",
  "serde_json",
  "tempfile",
