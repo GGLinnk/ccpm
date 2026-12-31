@@ -1,5 +1,6 @@
 //! devkitPro discovery, target presets, and toolchain flag generation.
 
+mod constants;
 mod devkitpro;
 mod error;
 mod host;

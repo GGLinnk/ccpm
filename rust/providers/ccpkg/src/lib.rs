@@ -6,6 +6,7 @@
 
 mod archive;
 mod client;
+mod constants;
 mod error;
 mod index;
 mod package_name;

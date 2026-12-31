@@ -1,5 +1,6 @@
 //! ccpm.toml and ccpm.lock parsing, serialization, and validation.
 
+mod constants;
 mod discover;
 mod edit;
 mod error;
@@ -9,9 +10,8 @@ mod manifest;
 mod toml_io;
 mod validate;
 
-pub use discover::{
-    MANIFEST_FILE_NAME, find_manifest_upward, manifest_dir, manifests_upward, one_spelling,
-};
+pub use constants::MANIFEST_FILE_NAME;
+pub use discover::{find_manifest_upward, manifest_dir, manifests_upward, one_spelling};
 pub use edit::{add_dependency, remove_dependency};
 pub use error::{Error, Result};
 pub use inherit::{EnclosingWorkspace, InheritanceError};

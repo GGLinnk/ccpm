@@ -9,13 +9,9 @@ use std::collections::BTreeMap;
 use pubgrub::{OfflineDependencyProvider, Ranges};
 use semver::{Version, VersionReq};
 
+use crate::constants::ROOT;
 use crate::error::{Error, Result};
 use crate::index::IndexRecord;
-
-/// The name of the virtual root package that seeds resolution.
-///
-/// An empty name never collides with a real package.
-const ROOT: &str = "";
 
 /// The index records of every package a resolve may touch, keyed by name.
 pub type RecordSet = BTreeMap<String, Vec<IndexRecord>>;

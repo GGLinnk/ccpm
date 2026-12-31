@@ -2,6 +2,7 @@
 
 mod bounded;
 mod compression;
+mod constants;
 mod error;
 #[cfg(test)]
 mod sparse_fixture;

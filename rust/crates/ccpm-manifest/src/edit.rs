@@ -2,11 +2,9 @@
 
 use toml_edit::{DocumentMut, InlineTable, Item, Value, value};
 
+use crate::constants::DEPENDENCIES;
 use crate::error::{Error, Result};
 use crate::manifest::Dependency;
-
-/// The name of the dependency table.
-const DEPENDENCIES: &str = "dependencies";
 
 /// Add or replace a dependency in a manifest's `[dependencies]` table,
 /// preserving the surrounding formatting and comments.

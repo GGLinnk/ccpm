@@ -2,7 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::discover::{MANIFEST_FILE_NAME, manifest_dir, manifests_upward, one_spelling};
+use crate::constants::MANIFEST_FILE_NAME;
+use crate::discover::{manifest_dir, manifests_upward, one_spelling};
 use crate::error::{Error, Result};
 use crate::inherit::InheritanceError;
 use crate::manifest::Workspace;

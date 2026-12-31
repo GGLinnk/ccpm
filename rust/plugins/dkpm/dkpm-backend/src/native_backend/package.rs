@@ -8,8 +8,7 @@ use ccpm_core::BackendKind;
 use ccpm_http::ByteLimit;
 use ccpm_pacman::{InstallPrefix, PackageDesc, PacmanClient, Repository, ResolveRequest};
 
-/// The base URL devkitPro serves its package repositories from.
-const REPOSITORY_BASE: &str = "https://pkg.devkitpro.org/packages";
+use crate::native_backend::constants::REPOSITORY_BASE;
 
 /// Resolves and installs devkitPro packages through the pacman provider.
 ///

@@ -3,8 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-/// The manifest file name ccpm looks for in a project directory.
-pub const MANIFEST_FILE_NAME: &str = "ccpm.toml";
+use crate::constants::MANIFEST_FILE_NAME;
 
 /// Collect every `ccpm.toml` found by walking upward from `start`, ordered
 /// nearest directory first.

@@ -5,11 +5,9 @@ use std::path::PathBuf;
 use ccpm_core::Target;
 use ccpm_toolchain::Toolchain;
 
+use crate::constants::{SWITCH_ARCH_FLAGS, SWITCH_TARGET_DEFINES, TOOL_PREFIX};
 use crate::devkitpro::Devkitpro;
 use crate::host::exe_name;
-
-/// Tool-name prefix for the devkitA64 (aarch64) cross toolchain.
-const TOOL_PREFIX: &str = "aarch64-none-elf-";
 
 /// The Switch build target: devkitA64 toolchain, libnx, and portlibs paths
 /// plus the architecture flag preset.
@@ -21,17 +19,6 @@ pub struct SwitchTarget {
 }
 
 impl SwitchTarget {
-    /// Architecture flags every Switch translation unit is compiled with.
-    pub const ARCH_FLAGS: &'static [&'static str] = &[
-        "-march=armv8-a+crc+crypto",
-        "-mtune=cortex-a57",
-        "-mtp=soft",
-        "-fPIE",
-    ];
-
-    /// Preprocessor defines mandated by the Switch target.
-    pub const TARGET_DEFINES: &'static [&'static str] = &["__SWITCH__"];
-
     /// Build the Switch preset from a devkitPro installation.
     pub fn new(devkitpro: &Devkitpro) -> Self {
         let root = devkitpro.root();
@@ -124,14 +111,14 @@ impl Toolchain for SwitchTarget {
     }
 
     fn compile_flags(&self) -> Vec<String> {
-        Self::ARCH_FLAGS
+        SWITCH_ARCH_FLAGS
             .iter()
             .map(|flag| (*flag).to_owned())
             .collect()
     }
 
     fn link_flags(&self) -> Vec<String> {
-        let mut flags: Vec<String> = Self::ARCH_FLAGS
+        let mut flags: Vec<String> = SWITCH_ARCH_FLAGS
             .iter()
             .map(|flag| (*flag).to_owned())
             .collect();
@@ -140,7 +127,7 @@ impl Toolchain for SwitchTarget {
     }
 
     fn target_defines(&self) -> Vec<String> {
-        Self::TARGET_DEFINES
+        SWITCH_TARGET_DEFINES
             .iter()
             .map(|define| (*define).to_owned())
             .collect()
@@ -204,9 +191,9 @@ mod tests {
 
     #[test]
     fn arch_preset_carries_the_switch_flags() {
-        assert!(SwitchTarget::ARCH_FLAGS.contains(&"-mtp=soft"));
-        assert!(SwitchTarget::ARCH_FLAGS.contains(&"-march=armv8-a+crc+crypto"));
-        assert_eq!(SwitchTarget::TARGET_DEFINES, &["__SWITCH__"]);
+        assert!(SWITCH_ARCH_FLAGS.contains(&"-mtp=soft"));
+        assert!(SWITCH_ARCH_FLAGS.contains(&"-march=armv8-a+crc+crypto"));
+        assert_eq!(SWITCH_TARGET_DEFINES, &["__SWITCH__"]);
     }
 
     #[test]

@@ -37,25 +37,6 @@ pub enum CpuFeature {
 }
 
 impl CpuFeature {
-    /// The features graviola needs on this architecture.
-    #[cfg(target_arch = "x86_64")]
-    pub const REQUIRED: &'static [CpuFeature] = &[
-        Self::Adx,
-        Self::Aes,
-        Self::Avx,
-        Self::Avx2,
-        Self::Bmi1,
-        Self::Bmi2,
-        Self::Pclmulqdq,
-        Self::Popcnt,
-        Self::Ssse3,
-        Self::Sse41,
-    ];
-
-    /// The features graviola needs on this architecture.
-    #[cfg(target_arch = "aarch64")]
-    pub const REQUIRED: &'static [CpuFeature] = &[Self::Aes, Self::Neon, Self::Pmull, Self::Sha2];
-
     /// The name the architecture manuals and compilers give the feature.
     pub fn name(self) -> &'static str {
         match self {

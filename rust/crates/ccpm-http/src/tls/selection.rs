@@ -3,6 +3,8 @@
 use rustls::crypto::CryptoProvider;
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::tls::constants::REQUIRED_CPU_FEATURES;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::tls::cpu_feature::CpuFeature;
 use crate::tls::fallback;
 use crate::tls::fallback_reason::FallbackReason;
@@ -38,7 +40,7 @@ impl TlsSelection {
         is_detected: impl Fn(CpuFeature) -> bool,
         graviola_accepts: impl FnOnce() -> bool,
     ) -> Self {
-        let missing: Vec<CpuFeature> = CpuFeature::REQUIRED
+        let missing: Vec<CpuFeature> = REQUIRED_CPU_FEATURES
             .iter()
             .copied()
             .filter(|&feature| !is_detected(feature))
@@ -87,7 +89,7 @@ mod tests {
 
     #[test]
     fn each_required_feature_alone_sends_to_the_fallback_without_asking_graviola() {
-        for &absent in CpuFeature::REQUIRED {
+        for &absent in REQUIRED_CPU_FEATURES {
             let selection = TlsSelection::choose(
                 |feature| feature != absent,
                 || panic!("graviola was asked about a CPU lacking {absent}"),
@@ -116,7 +118,7 @@ mod tests {
             CpuFeature::Ssse3,
             CpuFeature::Sse41,
         ] {
-            assert!(CpuFeature::REQUIRED.contains(&untested), "{untested}");
+            assert!(REQUIRED_CPU_FEATURES.contains(&untested), "{untested}");
         }
     }
 }

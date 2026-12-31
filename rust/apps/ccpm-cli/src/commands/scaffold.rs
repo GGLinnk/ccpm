@@ -10,22 +10,7 @@ use ccpm_manifest::{
     Assets, BackendSelector, BuildConfig, Manifest, Package, PackageKind, TargetSpec, Targets,
 };
 
-/// A minimal Switch application source file.
-const SOURCE_STUB: &str = "\
-#include <cstdio>
-
-#include <switch.h>
-
-int main(int argc, char** argv) {
-    consoleInit(NULL);
-    printf(\"Hello from ccpm!\\n\");
-    while (appletMainLoop()) {
-        consoleUpdate(NULL);
-    }
-    consoleExit(NULL);
-    return 0;
-}
-";
+use crate::constants::SOURCE_STUB;
 
 /// Write an application manifest as the `ccpm.toml` of a project directory.
 pub(crate) fn write_manifest(project_dir: &Path, manifest: &Manifest) -> Result<()> {
