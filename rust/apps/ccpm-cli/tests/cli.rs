@@ -13,6 +13,7 @@ use std::thread;
 use ccpm_plugin_protocol::PROTOCOL_VERSION;
 use tempfile::TempDir;
 
+mod feature_commands;
 mod lock_commands;
 mod package_source;
 mod workspace_commands;

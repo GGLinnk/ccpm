@@ -25,6 +25,7 @@ pub fn run(args: &UpdateArgs, log: &LogSettings) -> Result<()> {
         .map(|(target, plugin)| LockTarget {
             target: target.clone(),
             packages: plugin,
+            needed: None,
         })
         .collect();
     let outcome = ccpm_build::lock_project(&LockRequest {

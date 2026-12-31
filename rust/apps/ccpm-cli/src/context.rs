@@ -9,7 +9,7 @@ use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_logging::LogSettings;
 use ccpm_manifest::Error as ManifestError;
 use ccpm_plugin::{PluginStore, ProcessBackend};
-use ccpm_resolver::Error as ResolveError;
+use ccpm_resolver::{Error as ResolveError, FeatureRequest};
 use ccpm_toolchain::ToolchainDescription;
 use ccpm_workspace::{
     Error as WorkspaceError, LoadedPackage, Project, Selection, TargetGroup, group_by_target,
@@ -207,6 +207,7 @@ pub fn run_build(
     connected: &[PluginGroup<'_>],
     profile: Profile,
     lock_write: LockWrite,
+    features: &FeatureRequest,
 ) -> Result<BuildReport> {
     let toolchains: Vec<ToolchainDescription> = connected
         .iter()
@@ -230,6 +231,7 @@ pub fn run_build(
         project,
         profile,
         targets: &targets,
+        features,
         lock_write,
         on_diagnostic: &|diagnostic| eprintln!("{diagnostic}"),
         on_replacement: &|replacement| eprintln!("warning: {replacement}"),

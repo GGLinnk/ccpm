@@ -2,7 +2,8 @@
 //!
 //! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain: `ready` builds.
 //! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
-//! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes or deploys.
+//! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes or deploys,
+//! and one for each feature define of a compile.
 //! `FAKE_PLUGIN_PACKAGES` lists the packages its source offers, as `name=version,name=version`.
 //! `FAKE_PLUGIN_TARGETS` lists the targets it declares, separated by commas, instead of `switch`.
 //! `FAKE_PLUGIN_PREFIX` names a file holding its installed packages, one `name=version` a line.
@@ -90,6 +91,9 @@ fn serve(request: Request) -> Response {
         Request::ResolvedMeta { name } => Reply::ResolvedMeta(offered(&name)),
         Request::Compile { unit } => {
             let source = fs::read_to_string(&unit.source).map_err(failed)?;
+            for define in unit.defines.iter().filter(|define| is_feature(define)) {
+                note("define", Path::new(define))?;
+            }
             let mut built = make("compile", &unit.source, &unit.object)?;
             if source.contains("#warning") {
                 built.diagnostics.push(Diagnostic {
@@ -137,6 +141,11 @@ fn note(operation: &str, input: &Path) -> Result<(), RemoteError> {
         .open(journal)
         .map_err(failed)?;
     writeln!(journal, "{operation} {}", input.display()).map_err(failed)
+}
+
+/// Whether a define announces a feature.
+fn is_feature(define: &str) -> bool {
+    define.starts_with("CCPM_FEATURE_")
 }
 
 /// A failure of the fake plugin's own work.

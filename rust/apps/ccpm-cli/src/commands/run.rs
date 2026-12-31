@@ -11,6 +11,8 @@ use crate::context::{self, PluginGroup};
 
 /// Build the selected application and deploy it to a Switch.
 pub fn run(args: &RunArgs, log: &LogSettings) -> Result<()> {
+    // Read before any plugin starts, so a value that reads as no feature fails at once.
+    let features = args.features.request()?;
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let project = context::discover_project(&cwd)?;
     let connected = context::connect(
@@ -29,7 +31,7 @@ pub fn run(args: &RunArgs, log: &LogSettings) -> Result<()> {
         Profile::Dev
     };
 
-    let report = context::run_build(&project, &connected, profile, args.lock.write())?;
+    let report = context::run_build(&project, &connected, profile, args.lock.write(), &features)?;
     let artifact = report
         .packages
         .iter()

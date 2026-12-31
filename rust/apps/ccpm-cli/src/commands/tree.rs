@@ -3,17 +3,26 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+use ccpm_build::feature_roots;
 use ccpm_logging::LogSettings;
 use ccpm_manifest::{LockedPackage, LockedSource};
+use ccpm_resolver::{activate, check_request};
+use ccpm_workspace::LoadedPackage;
 
 use crate::cli::TreeArgs;
 use crate::context;
 
 /// Print the resolved dependency tree of each selected package.
 pub fn run(args: &TreeArgs, log: &LogSettings) -> Result<()> {
+    let features = args.features.request()?;
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let project = context::discover_project(&cwd)?;
     let connected = context::connect(&project, &args.selection.selection(), None, None, log)?;
+    let selected: Vec<&LoadedPackage> = connected
+        .iter()
+        .flat_map(|built| built.group.packages.iter().copied())
+        .collect();
+    check_request(&feature_roots(&selected), &features)?;
 
     // The tree shows what a build would use, the locked versions among it.
     let held = ccpm_build::read_lockfile(&project)
@@ -21,9 +30,13 @@ pub fn run(args: &TreeArgs, log: &LogSettings) -> Result<()> {
         .unwrap_or_default();
     for built in &connected {
         let target = context::require_toolchain(&built.plugin, &built.group.target)?.target;
-        let lockfile = ccpm_build::resolve_project(&project, &target, &built.plugin, &held)
-            .map_err(context::advised_on_lock)
-            .context("resolving dependencies")?;
+        let active = activate(&feature_roots(&built.group.packages), &target, &features)?;
+        let lockfile =
+            ccpm_build::resolve_project(&project, &target, &built.plugin, &held, Some(&active))
+                .map_err(context::advised_on_lock)
+                .context("resolving dependencies")?;
+        // The lockfile holds every feature, the tree the ones asked for.
+        let lockfile = active.restrict(&lockfile);
         for package in &built.group.packages {
             println!("{}", package.name());
             // A workspace lists its members, while a lone package is not in its own lockfile.

@@ -1,6 +1,6 @@
 //! The arguments of `run`.
 
-use crate::cli::{LockArgs, SelectionArgs};
+use crate::cli::{FeatureArgs, LockArgs, SelectionArgs};
 
 /// Arguments for the `run` subcommand.
 #[derive(clap::Args)]
@@ -20,6 +20,9 @@ pub struct RunArgs {
     /// The application to run.
     #[command(flatten)]
     pub selection: SelectionArgs,
+    /// The features it is built with.
+    #[command(flatten)]
+    pub features: FeatureArgs,
     /// Whether the lockfile may change.
     #[command(flatten)]
     pub lock: LockArgs,

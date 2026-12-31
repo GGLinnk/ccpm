@@ -10,6 +10,8 @@ use crate::context;
 
 /// Build the selected packages of the current project.
 pub fn run(args: &BuildArgs, log: &LogSettings) -> Result<()> {
+    // Read before any plugin starts, so a value that reads as no feature fails at once.
+    let features = args.features.request()?;
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let project = context::discover_project(&cwd)?;
     let connected = context::connect(
@@ -26,7 +28,7 @@ pub fn run(args: &BuildArgs, log: &LogSettings) -> Result<()> {
         Profile::Dev
     };
 
-    let report = context::run_build(&project, &connected, profile, args.lock.write())?;
+    let report = context::run_build(&project, &connected, profile, args.lock.write(), &features)?;
     print_report(&report);
     Ok(())
 }
