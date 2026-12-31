@@ -35,6 +35,7 @@ rpassword = "7.5.4"
 serde = { workspace = true, features = ["derive"] }
 tar.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
 

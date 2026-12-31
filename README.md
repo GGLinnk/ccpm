@@ -73,7 +73,7 @@ ccpm run --release --host 192.168.1.42
 | `ccpm init [path]` | Add a manifest to an existing directory. |
 | `ccpm build` | Build the current project, or the members of a workspace. |
 | `ccpm run` | Build and deploy to a Switch. |
-| `ccpm add <pkg>` | Add a dependency to the manifest. |
+| `ccpm add <pkg>[@<version>]` | Add a dependency to the manifest. |
 | `ccpm remove <pkg>` | Remove a dependency. |
 | `ccpm search <query>` | Search the packages of the plugin's repositories. |
 | `ccpm update` | Re-resolve dependencies and rewrite the lockfile. |

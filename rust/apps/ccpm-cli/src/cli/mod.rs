@@ -3,9 +3,11 @@
 mod add_args;
 mod build_args;
 mod command;
+mod error;
 mod init_args;
 mod login_args;
 mod new_args;
+mod package_spec;
 mod plugin_args;
 mod plugin_command;
 mod publish_args;

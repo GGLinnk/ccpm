@@ -272,6 +272,7 @@ dependencies = [
  "serde",
  "tar",
  "tempfile",
+ "thiserror",
  "toml",
  "tracing",
 ]

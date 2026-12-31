@@ -547,3 +547,45 @@ fn login_takes_the_registry_of_the_user_and_keeps_the_others() {
         Some("second")
     );
 }
+
+/// The manifest of `home` once `ccpm add` ran with `arguments`, and what the run returned.
+fn add(arguments: &[&str]) -> (Output, String) {
+    let home = Home::new();
+    let manifest = home.0.path().join("ccpm.toml");
+    fs::write(&manifest, DEMO_MANIFEST).unwrap();
+    let mut all = vec!["add"];
+    all.extend(arguments);
+    let output = home.run(&all, &[], "");
+    (output, fs::read_to_string(manifest).unwrap())
+}
+
+#[test]
+fn add_takes_a_version_written_after_the_name() {
+    for (arguments, entry) in [
+        (["aud-demo@1.2.3"], "aud-demo = \"1.2.3\""),
+        (["switch-glm@>=0.9"], "switch-glm = \">=0.9\""),
+        // The last `@` separates, so a name may hold one.
+        (["a@1@2.0"], "\"a@1\" = \"2.0\""),
+    ] {
+        let (output, manifest) = add(&arguments);
+
+        assert!(output.status.success(), "{output:?}");
+        assert!(manifest.contains(entry), "{arguments:?}: {manifest}");
+    }
+}
+
+#[test]
+fn add_refuses_a_name_or_a_version_that_is_missing_or_given_twice() {
+    for (arguments, refusal) in [
+        (vec!["@1.0"], "no package name before `@`"),
+        (vec!["aud-demo@"], "no version after `@`"),
+        (vec!["aud-demo@1.2.3", "--version", "2.0"], "given twice"),
+    ] {
+        let (output, manifest) = add(&arguments);
+
+        let printed = printed(&output);
+        assert!(!output.status.success(), "{arguments:?}: {printed}");
+        assert!(printed.contains(refusal), "{arguments:?}: {printed}");
+        assert_eq!(manifest, DEMO_MANIFEST, "{arguments:?}");
+    }
+}
