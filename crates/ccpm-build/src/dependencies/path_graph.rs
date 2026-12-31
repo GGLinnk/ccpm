@@ -175,3 +175,86 @@ fn canonical(directory: &Path) -> Result<PathBuf> {
         source,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    /// Write a library in `root/name` that depends by path on `dependencies`.
+    fn library(root: &Path, name: &str, dependencies: &[&str]) {
+        let directory = root.join(name);
+        fs::create_dir_all(&directory).unwrap();
+        let table: String = dependencies
+            .iter()
+            .map(|dependency| format!("{dependency} = {{ path = \"../{dependency}\" }}\n"))
+            .collect();
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"lib\"\n\n\
+             [lib]\nincludes = [\"include\"]\n\n[dependencies]\n{table}"
+        );
+        fs::write(directory.join(MANIFEST_FILE_NAME), manifest).unwrap();
+    }
+
+    /// Walk a consumer in `root` that depends by path on `dependencies`.
+    fn walk(root: &Path, dependencies: &[&str]) -> Result<PathDependencies> {
+        let table: String = dependencies
+            .iter()
+            .map(|dependency| format!("{dependency} = {{ path = \"{dependency}\" }}\n"))
+            .collect();
+        let consumer = Manifest::from_toml_str(&format!("[dependencies]\n{table}")).unwrap();
+        PathGraph::walk(&consumer, root, &Target::new("switch").unwrap())
+    }
+
+    #[test]
+    fn a_shared_package_is_linked_after_all_of_its_users() {
+        let root = TempDir::new().unwrap();
+        library(root.path(), "alpha", &["gamma"]);
+        library(root.path(), "beta", &["gamma"]);
+        library(root.path(), "gamma", &[]);
+
+        let dependencies = walk(root.path(), &["alpha", "beta"]).unwrap();
+
+        let order: Vec<&str> = dependencies
+            .link_order
+            .iter()
+            .map(|&index| dependencies.packages[index].package.name.as_str())
+            .collect();
+        assert_eq!(order, ["beta", "alpha", "gamma"]);
+    }
+
+    #[test]
+    fn a_package_searches_itself_then_its_dependencies_then_the_others() {
+        let root = TempDir::new().unwrap();
+        library(root.path(), "alpha", &[]);
+        library(root.path(), "beta", &["delta"]);
+        library(root.path(), "delta", &[]);
+
+        let dependencies = walk(root.path(), &["alpha", "beta"]).unwrap();
+        let beta = dependencies
+            .packages
+            .iter()
+            .position(|package| package.package.name == "beta")
+            .unwrap();
+
+        let includes = dependencies.include_dirs_for(beta);
+        assert_eq!(includes.len(), 3);
+        assert!(includes[0].ends_with("beta/include"));
+        assert!(includes[1].ends_with("delta/include"));
+        assert!(includes[2].ends_with("alpha/include"));
+    }
+
+    #[test]
+    fn a_dependency_without_a_package_table_is_reported() {
+        let root = TempDir::new().unwrap();
+        let directory = root.path().join("nameless");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(MANIFEST_FILE_NAME), "[lib]\n").unwrap();
+
+        assert!(matches!(
+            walk(root.path(), &["nameless"]),
+            Err(Error::DependencyNotAPackage { path }) if path == directory,
+        ));
+    }
+}

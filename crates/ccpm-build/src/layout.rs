@@ -109,6 +109,25 @@ mod tests {
     }
 
     #[test]
+    fn dependencies_have_their_own_archive_and_object_directory() {
+        let layout = BuildLayout::new(
+            Path::new("/proj"),
+            &Target::new("switch").unwrap(),
+            Profile::Dev,
+        );
+        assert!(
+            layout
+                .archive_for("alpha")
+                .ends_with("target/switch/dev/deps/libalpha.a")
+        );
+        assert!(
+            layout
+                .dependency_object_dir("alpha")
+                .ends_with("target/switch/dev/obj/alpha")
+        );
+    }
+
+    #[test]
     fn object_names_are_collision_free_and_valid() {
         let layout = BuildLayout::new(
             Path::new("/proj"),

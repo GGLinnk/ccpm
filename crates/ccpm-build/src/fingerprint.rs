@@ -92,7 +92,40 @@ fn is_stale(source: &Path, object: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
+
+    /// Date an existing file.
+    fn set_modified(path: &Path, time: SystemTime) {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    #[test]
+    fn an_output_is_stale_on_other_inputs_or_a_newer_input_file() {
+        let temp = TempDir::new().unwrap();
+        let input = temp.path().join("input.o");
+        let output = temp.path().join("libfoo.a");
+        let record = temp.path().join("libfoo.members");
+        let inputs = [input.clone()];
+        assert!(output_is_stale(&output, &inputs, &record, "members"));
+
+        fs::write(&input, "").unwrap();
+        fs::write(&output, "").unwrap();
+        write(&record, "members").unwrap();
+        set_modified(&input, SystemTime::UNIX_EPOCH);
+        assert!(!output_is_stale(&output, &inputs, &record, "members"));
+        assert!(output_is_stale(&output, &inputs, &record, "other members"));
+
+        set_modified(&output, SystemTime::UNIX_EPOCH);
+        set_modified(&input, SystemTime::now());
+        assert!(output_is_stale(&output, &inputs, &record, "members"));
+    }
 
     #[test]
     fn extracts_prerequisites_dropping_targets_and_continuations() {
