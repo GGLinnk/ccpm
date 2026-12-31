@@ -10,15 +10,13 @@ mod capability;
 mod error;
 mod frame;
 mod handshake;
-mod remote_error;
 mod reply;
 mod request;
 
 pub use capability::Capability;
-pub use error::{Error, Result};
+pub use error::{Error, RemoteError, Result};
 pub use frame::{read_message, write_message};
 pub use handshake::{Hello, Ready, check_version};
-pub use remote_error::RemoteError;
 pub use reply::{Reply, Response};
 pub use request::Request;
 

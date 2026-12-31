@@ -6,7 +6,7 @@ use ccpm_backend::PackageMeta;
 use ccpm_toolchain::ToolchainDescription;
 use serde::{Deserialize, Serialize};
 
-use crate::remote_error::RemoteError;
+use crate::error::RemoteError;
 
 /// The successful result of a [`Request`](crate::Request).
 ///
