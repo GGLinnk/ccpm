@@ -174,7 +174,7 @@ Each takes a level such as `warn`, or a filter such as `ccpm_build=debug`, and a
 | The devkitPro plugin | `CCPM_PLUGIN_DKPM_LOG` | `CCPM_PLUGIN_DKPM_LOG_FORMAT` |
 | `ccpkg` | `--log-level`, `CCPKG_LOG` | `--log-format`, `CCPKG_LOG_FORMAT` |
 
-The level given to `ccpm` does not reach the plugin, which reads its own variables.  
+`ccpm` gives the plugin its level and format, and the variables of the plugin come first.  
 `RUST_LOG` is not read.
 
 ## The ccpkg registry
@@ -205,6 +205,7 @@ Without `--registry` or `CCPM_REGISTRY`, `publish` takes the registry of the pro
 then the one of the file in the home directory; `login` never takes the one of a project.
 A script pipes the token on standard input, or sets `CCPM_TOKEN`.
 A token written on the command line is refused, since the shell history would keep it.
+Tokens are stored in `~/.ccpm/credentials.toml`; `~/.ccpm/ccpkg-token` is not read and may be deleted.
 A publish gives up after 30 seconds without a connection, or 60 seconds of silence.
 `--connect-timeout` and `--idle-timeout`, in seconds, change these limits, and 0 lifts one.
 
@@ -226,11 +227,37 @@ ccpkg serve --allow-manual-refresh
 Every server option also reads from an environment variable, so the same settings work in a shell or in a container.
 
 A publish takes a semantic version, and a package name of ASCII letters, digits and `@ . _ + -`.  
+A package keeps the letter case it was first published with, and names each dependency once.  
 Such a name starts with neither `.` nor `-`, ends with no `.`, and names no Windows device such as `nul`.  
 A publish request of more than 128 MiB is refused.  
 `--max-publish-bytes` or `CCPKG_MAX_PUBLISH_BYTES` changes that limit.  
+Decoding a publish takes about twice its size in memory: 256 MiB at the default limit.  
+Two are decoded at once at most, so 512 MiB, which `--max-concurrent-publishes` or `CCPKG_MAX_CONCURRENT_PUBLISHES` changes.  
 The mirror refuses a devkitPro database that decompresses to more than 2 GiB.  
 `--max-decompressed-bytes` or `CCPKG_MAX_DECOMPRESSED_BYTES` changes that limit.
+
+### Connections
+
+A slow or silent client holds up no other one.  
+A refused request is answered at once, and what is left of its body is read away within these bounds.
+
+| Option of `ccpkg serve` | Default | What it bounds |
+| --- | --- | --- |
+| `--max-connections` | 256 | Connections served at once, further clients waiting |
+| `--header-timeout` | 75 s | Wait for the headers of a request, an idle connection included |
+| `--max-header-bytes` | 64 KiB | Size of the headers of a request |
+| `--body-timeout` | 30 s | Silence of a client sending a body |
+| `--min-body-rate` | 4096 bytes/s | Slowest publish body, judged after twice the silence limit |
+| `--write-timeout` | 60 s | Wait for a client to take part of an answer |
+| `--drain-timeout` | 60 s | Time spent reading away the body of an answered request |
+| `--max-drained-bytes` | publish limit + 1 MiB | Bytes read away from such a body |
+| `--linger-timeout` | 5 s | Time a closing connection is still read, so its last answer arrives |
+| `--stop-timeout` | 2 s | Wait for the requests under way once the server is asked to stop |
+
+Each option has its variable, `CCPKG_MAX_CONNECTIONS` for `--max-connections`.  
+0 lifts a limit, except that `--max-header-bytes 0` leaves the bound of the HTTP library and `--stop-timeout 0` stops at once.  
+The requests of the mirror take `--mirror-connect-timeout`, 30 s, and `--mirror-idle-timeout`, 60 s.  
+A container host must give the server longer than `--stop-timeout` before it kills it.
 
 ## Targets and plugins
 
