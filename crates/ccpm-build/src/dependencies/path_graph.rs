@@ -19,29 +19,43 @@ pub(super) struct PathPackage {
     pub library: Option<Library>,
 }
 
+/// The path dependencies of a consumer, transitively.
+pub(super) struct PathDependencies {
+    /// Each package once, in the order the walk first reaches it.
+    pub packages: Vec<PathPackage>,
+    /// Indices into `packages`, each before the indices of the packages it depends on.
+    pub link_order: Vec<usize>,
+}
+
 /// The walk over a consumer's path dependencies for one target.
 pub(super) struct PathGraph<'a> {
     target: &'a Target,
     visited: BTreeSet<String>,
     packages: Vec<PathPackage>,
+    /// Indices into `packages`, each after the indices of the packages it depends on.
+    finished: Vec<usize>,
 }
 
 impl<'a> PathGraph<'a> {
     /// Every path dependency of `manifest`, transitively, each package name once.
-    ///
-    /// A package precedes the dependencies first reached through it.
     pub(super) fn walk(
         manifest: &Manifest,
         manifest_dir: &Path,
         target: &'a Target,
-    ) -> Result<Vec<PathPackage>> {
+    ) -> Result<PathDependencies> {
         let mut graph = PathGraph {
             target,
             visited: BTreeSet::new(),
             packages: Vec::new(),
+            finished: Vec::new(),
         };
         graph.visit(manifest, manifest_dir)?;
-        Ok(graph.packages)
+        // A static linker reads each archive once, so a shared package follows all of its users.
+        graph.finished.reverse();
+        Ok(PathDependencies {
+            packages: graph.packages,
+            link_order: graph.finished,
+        })
     }
 
     /// Record the path dependencies of one manifest, then theirs.
@@ -60,12 +74,14 @@ impl<'a> PathGraph<'a> {
             if !self.visited.insert(package.name.clone()) {
                 continue;
             }
+            let index = self.packages.len();
             self.packages.push(PathPackage {
                 package,
                 directory: directory.clone(),
                 library: dependency_manifest.lib.clone(),
             });
             self.visit(&dependency_manifest, &directory)?;
+            self.finished.push(index);
         }
         Ok(())
     }

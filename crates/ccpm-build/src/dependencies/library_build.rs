@@ -18,7 +18,7 @@ use crate::sources::{SourceFile, collect_sources};
 pub(crate) struct LibraryBuild {
     /// Sources merged into the consumer (`merge = "source"`).
     pub merged_sources: Vec<SourceFile>,
-    /// Static archives to link, in link order.
+    /// Static archives to link, each before the archives of the libraries it depends on.
     pub archives: Vec<PathBuf>,
     /// Include directories the libraries export to the consumer.
     pub include_dirs: Vec<PathBuf>,
@@ -41,9 +41,9 @@ pub(crate) fn build_dependencies(
     settings: &CompileSettings<'_>,
     layout: &BuildLayout,
 ) -> Result<LibraryBuild> {
-    let packages = PathGraph::walk(manifest, manifest_dir, target)?;
+    let dependencies = PathGraph::walk(manifest, manifest_dir, target)?;
     let mut build = LibraryBuild {
-        include_dirs: exported_include_dirs(&packages),
+        include_dirs: exported_include_dirs(&dependencies.packages),
         ..LibraryBuild::default()
     };
 
@@ -52,15 +52,24 @@ pub(crate) fn build_dependencies(
     let mut include_dirs = settings.toolchain.system_include_dirs();
     include_dirs.extend(build.include_dirs.iter().cloned());
 
-    for package in &packages {
+    for package in &dependencies.packages {
+        if let Some(library) = &package.library
+            && library.merge == MergeMode::Source
+        {
+            let sources = collect_sources(&library.sources, &package.directory)?;
+            build.merged_sources.extend(sources);
+        }
+    }
+
+    for &index in &dependencies.link_order {
+        let package = &dependencies.packages[index];
         let Some(library) = &package.library else {
             continue;
         };
-        let sources = collect_sources(&library.sources, &package.directory)?;
         if library.merge == MergeMode::Source {
-            build.merged_sources.extend(sources);
             continue;
         }
+        let sources = collect_sources(&library.sources, &package.directory)?;
         let archive = layout.archive_for(&package.package.name);
         // A library recompiles on its own source staleness alone, so it is never forced.
         let compiled = compile_package(
