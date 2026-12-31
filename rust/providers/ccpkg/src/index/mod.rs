@@ -1,8 +1,7 @@
 //! The ccpkg sparse package index.
 //!
-//! The index is a tree of static files, one per package, fetched over plain
-//! HTTP. Each file is newline-delimited JSON: one [`IndexRecord`] per
-//! published version, in publication order.
+//! The index is a tree of static files, one per package, fetched over HTTPS.
+//! Each file is newline-delimited JSON: one [`IndexRecord`] per published version, in publication order.
 
 mod dependency;
 mod path;
