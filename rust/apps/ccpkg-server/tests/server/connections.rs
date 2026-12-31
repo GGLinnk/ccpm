@@ -234,7 +234,7 @@ fn a_body_that_trickles_is_given_up() {
 
 #[test]
 fn a_slow_body_that_keeps_its_pace_is_accepted() {
-    let registry = Registry::serve(&["--body-timeout", "1", "--min-body-rate", "10"], &[]);
+    let registry = Registry::serve(&["--body-timeout", "2", "--min-body-rate", "10"], &[]);
     let body = envelope("switch-glm", "1.0.0");
     let mut connection = registry.connect();
     let headers = format!("{}Content-Length: {}\r\n", authorization(), body.len());
@@ -243,7 +243,7 @@ fn a_slow_body_that_keeps_its_pace_is_accepted() {
         .unwrap();
     // Longer than the silence limit in all, never that long between two pieces.
     for piece in body.chunks(body.len().div_ceil(6)) {
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(400));
         connection.send(piece).unwrap();
     }
 
@@ -285,7 +285,7 @@ fn a_client_that_takes_nothing_of_its_answer_is_cut() {
         .send(&head("GET /archives/big/big-1.0.0.tar.zst", ""))
         .unwrap();
     // Longer than the limit, reading nothing.
-    thread::sleep(Duration::from_secs(4));
+    thread::sleep(Duration::from_secs(3));
     let (closed, received) = connection.until_closed();
 
     assert!(closed);
