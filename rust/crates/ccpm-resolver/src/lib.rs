@@ -3,5 +3,5 @@
 mod error;
 mod resolve;
 
-pub use error::{Error, Result};
+pub use error::{Error, Result, StatedRequirement};
 pub use resolve::resolve;

@@ -11,13 +11,13 @@ use ccpm_manifest::{
     Dependency, LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile, Manifest,
 };
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, StatedRequirement};
 
 /// Resolve a manifest's dependency graph into a lockfile.
 ///
 /// The effective dependencies are `[dependencies]` overlaid with `[targets.<target>.dependencies]`.
 /// Registry dependencies are resolved by their full name verbatim, with their transitive dependencies.
-/// Each is verified against `package_backend`.
+/// Each is verified against `package_backend`, with every requirement a manifest states on it.
 /// Path dependencies are read recursively from disk, one directory per package name.
 /// Git dependencies are locked without their own dependencies, so `ccpm.lock` lists them.
 pub fn resolve(
@@ -31,10 +31,13 @@ pub fn resolve(
         target,
         package_backend,
         resolved: BTreeMap::new(),
+        offered: BTreeMap::new(),
+        requirements: BTreeMap::new(),
         visiting: BTreeSet::new(),
         declared: BTreeMap::new(),
     };
     walker.resolve_manifest_dependencies(root_manifest, root_dir)?;
+    walker.check_requirements()?;
     let packages: Vec<LockedPackage> = walker.resolved.into_values().collect();
     tracing::info!(packages = packages.len(), "resolved dependency graph");
     Ok(Lockfile {
@@ -48,6 +51,10 @@ struct Walker<'a> {
     target: &'a Target,
     package_backend: &'a dyn PackageBackend,
     resolved: BTreeMap<String, LockedPackage>,
+    /// Each registry package walked, with the version its source offers.
+    offered: BTreeMap<String, String>,
+    /// Each requirement stated on a registry package, as read and as written.
+    requirements: BTreeMap<String, Vec<(PacmanVersionReq, StatedRequirement)>>,
     visiting: BTreeSet<String>,
     /// Lowercased package name to the path directory that declares it.
     declared: BTreeMap<String, Declaration>,
@@ -72,21 +79,29 @@ impl Walker<'_> {
         manifest_dir: &Path,
     ) -> Result<Vec<String>> {
         let dependencies = manifest.dependencies_for(self.target);
-        self.resolve_dependencies(&dependencies, manifest_dir)
+        let stated_by = manifest.package.as_ref().map_or_else(
+            || manifest_dir.display().to_string(),
+            |package| package.name.clone(),
+        );
+        self.resolve_dependencies(&dependencies, manifest_dir, &stated_by)
     }
 
-    /// Resolve every entry of a `[dependencies]` table, returning the sorted
+    /// Resolve every entry of the `[dependencies]` table `stated_by` declares, returning the sorted
     /// names of the direct dependencies.
     fn resolve_dependencies(
         &mut self,
         dependencies: &BTreeMap<String, Dependency>,
         manifest_dir: &Path,
+        stated_by: &str,
     ) -> Result<Vec<String>> {
         let mut names = Vec::new();
         for (key, dependency) in dependencies {
             let name = match dependency {
                 Dependency::Version(_) | Dependency::Registry(_) => {
-                    self.resolve_registry(key, dependency.version())?
+                    if let Some(requirement) = dependency.version() {
+                        self.require(key, requirement, stated_by)?;
+                    }
+                    self.resolve_registry(key)?
                 }
                 Dependency::Path(path) => self.resolve_path(
                     key,
@@ -102,14 +117,61 @@ impl Walker<'_> {
         Ok(names)
     }
 
+    /// Record the requirement `stated_by` states on a registry package.
+    fn require(&mut self, package: &str, requirement: &str, stated_by: &str) -> Result<()> {
+        let parsed = PacmanVersionReq::parse(requirement).map_err(|source| {
+            Error::InvalidVersionRequirement {
+                dependency: package.to_owned(),
+                source,
+            }
+        })?;
+        self.requirements
+            .entry(package.to_owned())
+            .or_default()
+            .push((
+                parsed,
+                StatedRequirement {
+                    requirement: requirement.to_owned(),
+                    stated_by: stated_by.to_owned(),
+                },
+            ));
+        Ok(())
+    }
+
+    /// Refuse a package whose offered version fails a requirement stated on it.
+    ///
+    /// It runs once the graph is walked, when every requirement is known.
+    fn check_requirements(&self) -> Result<()> {
+        for (package, requirements) in &self.requirements {
+            // A requirement is only recorded on a package the walk then resolves.
+            let Some(available) = self.offered.get(package) else {
+                continue;
+            };
+            let version = PacmanVersion::new(available.as_str());
+            if requirements
+                .iter()
+                .any(|(parsed, _)| !parsed.matches(&version))
+            {
+                return Err(Error::VersionUnavailable {
+                    dependency: package.clone(),
+                    requirements: requirements
+                        .iter()
+                        .map(|(_, stated)| stated.clone())
+                        .collect(),
+                    available: available.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Resolve a registry dependency by its full package name, verbatim.
     ///
     /// The dependency key is the full real package name; it is looked up
     /// directly against the package backend with no prefixing or truncation.
-    /// `requirement` is the version requirement the manifest declared, when
-    /// any; transitive dependencies carry none.
-    fn resolve_registry(&mut self, package: &str, requirement: Option<&str>) -> Result<String> {
-        if self.resolved.contains_key(package) {
+    /// Its entry replaces one a path or git source of the same name made.
+    fn resolve_registry(&mut self, package: &str) -> Result<String> {
+        if self.offered.contains_key(package) {
             return Ok(package.to_owned());
         }
         if self.visiting.contains(package) {
@@ -128,29 +190,10 @@ impl Walker<'_> {
         let checksum = meta.checksum;
         let transitive = meta.depends;
 
-        // The package backend reports a single available version. Verify the
-        // declared requirement against it; sources that retain only the
-        // current version cannot satisfy a requirement it fails.
-        if let Some(requirement) = requirement {
-            let parsed = PacmanVersionReq::parse(requirement).map_err(|source| {
-                Error::InvalidVersionRequirement {
-                    dependency: package.to_owned(),
-                    source,
-                }
-            })?;
-            if !parsed.matches(&PacmanVersion::new(version.as_str())) {
-                return Err(Error::VersionUnavailable {
-                    dependency: package.to_owned(),
-                    requirement: requirement.to_owned(),
-                    available: version,
-                });
-            }
-        }
-
         self.visiting.insert(package.to_owned());
         let mut dependencies = Vec::new();
         for dependency in &transitive {
-            dependencies.push(self.resolve_registry(dependency, None)?);
+            dependencies.push(self.resolve_registry(dependency)?);
         }
         self.visiting.remove(package);
         dependencies.sort();
@@ -162,6 +205,7 @@ impl Walker<'_> {
             dependencies = dependencies.len(),
             "resolved registry package",
         );
+        self.offered.insert(package.to_owned(), version.clone());
         self.resolved.insert(
             package.to_owned(),
             LockedPackage {
@@ -204,7 +248,7 @@ impl Walker<'_> {
         self.visiting.remove(&name);
 
         tracing::debug!(package = %name, version = %version, "resolved path dependency");
-        // A registry or git entry of the same name stays the locked one.
+        // A registry or git entry of the same name is the locked one.
         self.resolved
             .entry(name.clone())
             .or_insert_with(|| LockedPackage {
@@ -246,22 +290,33 @@ impl Walker<'_> {
     }
 
     /// Lock a git dependency without walking its transitive graph.
+    ///
+    /// Its entry replaces one a path of the same name made, and yields to a registry one.
     fn resolve_git(&mut self, key: &str, git: &str, rev: Option<&str>) -> String {
         let name = key.to_owned();
         let revision = rev.unwrap_or("HEAD").to_owned();
         tracing::debug!(package = %name, git, rev = %revision, "locked git dependency");
-        self.resolved
-            .entry(name.clone())
-            .or_insert_with(|| LockedPackage {
-                name: name.clone(),
-                version: revision.clone(),
-                checksum: None,
-                dependencies: Vec::new(),
-                source: LockedSource::Git {
-                    git: git.to_owned(),
-                    rev: revision,
-                },
-            });
+        let locked = LockedPackage {
+            name: name.clone(),
+            version: revision.clone(),
+            checksum: None,
+            dependencies: Vec::new(),
+            source: LockedSource::Git {
+                git: git.to_owned(),
+                rev: revision,
+            },
+        };
+        match self.resolved.entry(name.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(locked);
+            }
+            Entry::Occupied(mut entry)
+                if matches!(entry.get().source, LockedSource::Path { .. }) =>
+            {
+                entry.insert(locked);
+            }
+            Entry::Occupied(_) => {}
+        }
         name
     }
 }
@@ -604,5 +659,97 @@ mod tests {
         assert_eq!(locked.name, "nxdisplaylib");
         assert_eq!(locked.version, "main");
         assert!(matches!(locked.source, LockedSource::Git { .. }));
+    }
+
+    /// The requirement of `error`, when it is an unmet one.
+    fn unmet(result: Result<Lockfile>) -> String {
+        match result {
+            Err(error @ Error::VersionUnavailable { .. }) => error.to_string(),
+            other => panic!("expected an unmet requirement, got {other:?}"),
+        }
+    }
+
+    /// Resolve an application with these `[dependencies]` against deko3d, which depends on glm.
+    fn resolve_against_packages(root: &Path, dependencies: &str) -> Result<Lockfile> {
+        let packages = MockPackageBackend::new([
+            package("switch-deko3d", &["switch-glm"]),
+            package("switch-glm", &[]),
+        ]);
+        let application = manifest(&format!(
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [dependencies]\n{dependencies}"
+        ));
+        resolve(
+            &application,
+            root,
+            &Target::new("switch").unwrap(),
+            &packages,
+        )
+    }
+
+    #[test]
+    fn checks_a_requirement_on_a_package_already_reached() {
+        let result = resolve_against_packages(
+            Path::new("."),
+            "switch-deko3d = {}\nswitch-glm = \">=99\"\n",
+        );
+
+        let error = unmet(result);
+        assert!(error.contains("\">=99\" from app"), "{error}");
+    }
+
+    #[test]
+    fn names_both_packages_stating_requirements_no_version_satisfies() {
+        let temp = TempDir::new().unwrap();
+        library(temp.path(), "one", "one", "switch-glm = \">=1.0\"\n");
+        library(temp.path(), "two", "two", "switch-glm = \"<1.0\"\n");
+
+        let result = resolve_against_packages(
+            temp.path(),
+            "one = { path = \"one\" }\ntwo = { path = \"two\" }\n",
+        );
+
+        let error = unmet(result);
+        assert!(error.contains("\">=1.0\" from one"), "{error}");
+        assert!(error.contains("\"<1.0\" from two"), "{error}");
+    }
+
+    #[test]
+    fn checks_a_requirement_whatever_source_first_took_the_name() {
+        for directory_key in ["aaa", "zzz"] {
+            let temp = TempDir::new().unwrap();
+            library(temp.path(), "glm", "switch-glm", "");
+
+            let result = resolve_against_packages(
+                temp.path(),
+                &format!("{directory_key} = {{ path = \"glm\" }}\nswitch-glm = \">=99\"\n"),
+            );
+
+            unmet(result);
+        }
+    }
+
+    #[test]
+    fn locks_the_same_entry_whatever_the_order_of_the_sources_of_a_name() {
+        for directory_key in ["aaa", "zzz"] {
+            let temp = TempDir::new().unwrap();
+            library(temp.path(), "glm", "switch-glm", "");
+
+            for dependencies in [
+                format!("{directory_key} = {{ path = \"glm\" }}\nswitch-glm = {{}}\n"),
+                format!(
+                    "{directory_key} = {{ path = \"glm\" }}\n\
+                     switch-glm = {{ git = \"https://example.invalid/glm.git\" }}\n"
+                ),
+            ] {
+                let lockfile = resolve_against_packages(temp.path(), &dependencies).unwrap();
+
+                assert_eq!(lockfile.packages.len(), 1);
+                assert!(
+                    !matches!(lockfile.packages[0].source, LockedSource::Path { .. }),
+                    "{dependencies}",
+                );
+            }
+        }
     }
 }

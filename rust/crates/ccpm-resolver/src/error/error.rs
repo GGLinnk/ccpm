@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::error::stated_requirement::StatedRequirement;
+
 /// An error produced while resolving a dependency graph.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -65,19 +67,19 @@ pub enum Error {
         source: ccpm_core::Error,
     },
 
-    /// A dependency's required version is not the one the source offers.
+    /// The version the source offers does not meet every requirement on a package.
     ///
     /// The package backend reports a single available version.
     /// A source retaining only that version cannot satisfy a requirement it fails.
     #[error(
-        "{dependency} {requirement} cannot be satisfied: \
-         the package source offers only {available}"
+        "{dependency} cannot satisfy {}: the package source offers only {available}",
+        listed(.requirements)
     )]
     VersionUnavailable {
         /// The full package name.
         dependency: String,
-        /// The version requirement the manifest declared.
-        requirement: String,
+        /// Every requirement stated on the package, at least one of them unmet.
+        requirements: Vec<StatedRequirement>,
         /// The version the source currently offers.
         available: String,
     },
@@ -89,6 +91,12 @@ pub enum Error {
     /// The package backend failed while resolving portlib metadata.
     #[error(transparent)]
     Backend(#[from] ccpm_backend::Error),
+}
+
+/// `requirements` in the words of one sentence.
+fn listed(requirements: &[StatedRequirement]) -> String {
+    let requirements: Vec<String> = requirements.iter().map(ToString::to_string).collect();
+    requirements.join(" and ")
 }
 
 /// Result alias for fallible ccpm-resolver operations.
