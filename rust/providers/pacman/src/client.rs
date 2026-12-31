@@ -1,6 +1,8 @@
 //! The pacman repository client façade.
 
-use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, ByteLimit, DEFAULT_DECOMPRESSED_LIMIT, HttpClient};
+use ccpm_http::{
+    ARCHIVE_RESPONSE_LIMIT, ByteLimit, DEFAULT_DECOMPRESSED_LIMIT, HttpClient, TimeLimits,
+};
 
 use crate::db::{PackageDesc, SyncDb};
 use crate::error::Result;
@@ -43,6 +45,13 @@ impl PacmanClient {
     /// It is [`DEFAULT_DECOMPRESSED_LIMIT`] until set.
     pub fn set_decompressed_limit(&mut self, limit: ByteLimit) {
         self.decompressed_limit = limit;
+    }
+
+    /// Set how long a request waits for a repository.
+    ///
+    /// The limits are those of [`TimeLimits::default`] until set.
+    pub fn set_time_limits(&mut self, limits: TimeLimits) {
+        self.http = HttpClient::new(limits);
     }
 
     /// Fetch every repository's sync database and rebuild the in-memory index.
