@@ -173,8 +173,10 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         || fingerprint::output_is_stale(&elf, &link_files, &record_path, &link_record)
     {
         tracing::info!(elf = %elf.display(), objects = objects.len(), "linking");
-        build_backend.link(&objects, &spec)?;
-        fingerprint::write(&record_path, &link_record)?;
+        fingerprint::make_recorded(&record_path, &link_record, || {
+            build_backend.link(&objects, &spec)?;
+            Ok(())
+        })?;
     }
 
     // Package the linked executable into the target's final artifact.

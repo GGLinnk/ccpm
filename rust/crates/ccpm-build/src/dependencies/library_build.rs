@@ -104,10 +104,12 @@ pub(crate) fn build_dependencies(
                 objects = compiled.objects.len(),
                 "archiving",
             );
-            settings
-                .build_backend
-                .archive(&compiled.objects, &archive)?;
-            fingerprint::write(&members_record, &members)?;
+            fingerprint::make_recorded(&members_record, &members, || {
+                settings
+                    .build_backend
+                    .archive(&compiled.objects, &archive)?;
+                Ok(())
+            })?;
             build.archives_rebuilt = true;
         }
         build.archives.push(archive);

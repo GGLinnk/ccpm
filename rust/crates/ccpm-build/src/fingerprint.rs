@@ -84,6 +84,19 @@ pub(crate) fn write(path: &Path, record: &str) -> Result<()> {
     })
 }
 
+/// Run the step that makes an output, and record its inputs once it has succeeded.
+///
+/// The record is emptied first, so an interrupted step leaves one that matches no inputs.
+pub(crate) fn make_recorded(
+    record_path: &Path,
+    record: &str,
+    make: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    write(record_path, "")?;
+    make()?;
+    write(record_path, record)
+}
+
 /// A digest of a value, to tell a changed one from the recorded one.
 pub(crate) fn digest(value: &(impl Hash + ?Sized)) -> u64 {
     let mut hasher = DefaultHasher::new();
