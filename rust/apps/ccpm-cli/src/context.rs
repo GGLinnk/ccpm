@@ -7,6 +7,7 @@ use ccpm_backend::{BackendSet, Error as BackendError};
 use ccpm_build::{BuildReport, BuildRequest, Error as BuildError};
 use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_plugin::{PluginStore, ProcessBackend};
+use ccpm_toolchain::ToolchainDescription;
 use ccpm_workspace::LoadedPackage;
 
 /// The discovered project and its connection to a backend plugin.
@@ -135,16 +136,24 @@ fn backend_set(plugin: &ProcessBackend) -> BackendSet {
     )
 }
 
+/// The plugin's toolchain, or why there is none to use.
+pub fn require_toolchain(plugin: &ProcessBackend) -> Result<ToolchainDescription> {
+    plugin.require_toolchain().map_err(|error| {
+        let advice = match error {
+            BackendError::ToolchainNotInstalled => "run `ccpm toolchain install` first",
+            _ => "the plugin could not describe its toolchain",
+        };
+        anyhow::Error::new(error).context(advice)
+    })
+}
+
 /// Run the build pipeline against the project's plugin.
 ///
 /// A missing-packages failure is surfaced with the exact install command, so
 /// the structured error the plugin reports stays useful to the user.
 pub fn run_build(env: &ProjectEnv, profile: Profile) -> Result<BuildReport> {
     let backends = backend_set(&env.plugin);
-    let toolchain = env
-        .plugin
-        .toolchain()
-        .context("the devkitPro toolchain is not installed; run `ccpm toolchain install`")?;
+    let toolchain = require_toolchain(&env.plugin)?;
     match ccpm_build::build(&BuildRequest {
         package: &env.package,
         profile,

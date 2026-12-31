@@ -1,8 +1,9 @@
-//! The `ccpm` executable and its log stream.
+//! The `ccpm` executable: its log stream and the way it takes a token.
 
+use std::env;
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use tempfile::TempDir;
@@ -25,7 +26,7 @@ impl Home {
     /// Run `ccpm` in this home with `input` on standard input.
     fn run(&self, arguments: &[&str], environment: &[(&str, &str)], input: &str) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ccpm"));
-        for (name, _) in std::env::vars_os() {
+        for (name, _) in env::vars_os() {
             let upper = name.to_string_lossy().to_ascii_uppercase();
             if upper.starts_with("CCPM_") || upper.ends_with("_PROXY") {
                 command.env_remove(name);
@@ -59,6 +60,24 @@ impl Home {
         let mut all = arguments.to_vec();
         all.extend(["publish", "--registry", "https://127.0.0.1:1"]);
         self.run(&all, environment, "")
+    }
+}
+
+impl Home {
+    /// Install the fake plugin in the store, under the name `fake`.
+    fn install_fake_plugin(&self) {
+        let directory = self.0.path().join(".ccpm").join("plugins").join("fake");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("plugin.toml"),
+            "[plugin]\nname = \"fake\"\nversion = \"0.0.0\"\nprotocol-version = 1\n",
+        )
+        .unwrap();
+        let built = Path::new(env!("CARGO_BIN_EXE_ccpm"))
+            .with_file_name("examples")
+            .join(format!("fake-plugin{}", env::consts::EXE_SUFFIX));
+        let installed = format!("ccpm-plugin-fake{}", env::consts::EXE_SUFFIX);
+        fs::copy(built, directory.join(installed)).unwrap();
     }
 }
 
@@ -107,4 +126,32 @@ fn never_prints_the_token_it_publishes_with() {
     let printed = printed(&output);
     assert!(printed.contains("publishing to the registry"), "{printed}");
     assert!(!printed.contains(TOKEN), "{printed}");
+}
+
+#[test]
+fn toolchain_status_reports_why_a_plugin_could_not_describe_its_toolchain() {
+    let home = Home::new();
+    home.install_fake_plugin();
+
+    let output = home.run(&["toolchain", "--backend", "fake", "status"], &[], "");
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(printed.contains("the toolchain database is corrupt"), "{printed}");
+}
+
+#[test]
+fn toolchain_status_reports_a_plugin_without_a_toolchain() {
+    let home = Home::new();
+    home.install_fake_plugin();
+
+    let output = home.run(
+        &["toolchain", "--backend", "fake", "status"],
+        &[("FAKE_PLUGIN_TOOLCHAIN", "missing")],
+        "",
+    );
+
+    let printed = printed(&output);
+    assert!(output.status.success(), "{printed}");
+    assert!(printed.contains("toolchain is not installed"), "{printed}");
 }

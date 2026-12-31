@@ -36,4 +36,10 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+ccpm-plugin-protocol.workspace = true
 tempfile.workspace = true
+
+# The plugin the tests of `ccpm` install in a temporary store.
+[[example]]
+name = "fake-plugin"
+path = "fixtures/fake_plugin.rs"

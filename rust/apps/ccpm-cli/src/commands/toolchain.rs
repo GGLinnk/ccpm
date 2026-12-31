@@ -1,7 +1,7 @@
 //! The `toolchain` subcommand.
 
 use anyhow::{Context, Result};
-use ccpm_backend::PackageBackend;
+use ccpm_backend::{Error as BackendError, PackageBackend};
 use ccpm_core::{BackendKind, Target};
 
 use crate::cli::{ToolchainArgs, ToolchainCommand};
@@ -17,15 +17,15 @@ pub fn run(args: &ToolchainArgs) -> Result<()> {
     }
 }
 
-/// Report whether the backend plugin can start, which for devkitPro it can
-/// only do once its toolchain is installed.
+/// Report whether the backend plugin has a toolchain installed.
 fn status(backend: &BackendKind) -> Result<()> {
-    match context::resolve_plugin(backend) {
-        Ok(_plugin) => println!("the {backend} plugin started; its toolchain is available"),
-        Err(error) => {
-            println!("the {backend} toolchain is not available: {error:#}");
+    match context::resolve_plugin(backend)?.require_toolchain() {
+        Ok(_) => println!("the {backend} toolchain is installed"),
+        Err(BackendError::ToolchainNotInstalled) => {
+            println!("the {backend} toolchain is not installed");
             println!("run `ccpm toolchain install`");
         }
+        Err(error) => return Err(error).context("querying the toolchain status"),
     }
     Ok(())
 }

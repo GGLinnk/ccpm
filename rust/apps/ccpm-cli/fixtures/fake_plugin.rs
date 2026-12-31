@@ -1,0 +1,44 @@
+//! A plugin that answers the handshake and the toolchain query, for the tests of `ccpm`.
+//!
+//! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain.
+
+use std::env;
+use std::io;
+
+use ccpm_plugin_protocol::{
+    Error, Hello, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message,
+    write_message,
+};
+
+fn main() -> Result<(), Error> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let _hello: Hello = read_message(&mut input)?;
+    write_message(
+        &mut output,
+        &Ready {
+            protocol_version: PROTOCOL_VERSION,
+            name: "fake".to_owned(),
+            version: "0.0.0".to_owned(),
+            targets: Vec::new(),
+            capabilities: Vec::new(),
+        },
+    )?;
+    loop {
+        let _request: Request = match read_message(&mut input) {
+            Ok(request) => request,
+            Err(Error::Disconnected) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let response: Response = Err(toolchain_refusal());
+        write_message(&mut output, &response)?;
+    }
+}
+
+/// The error answering the toolchain query.
+fn toolchain_refusal() -> RemoteError {
+    match env::var("FAKE_PLUGIN_TOOLCHAIN").as_deref() {
+        Ok("missing") => RemoteError::ToolchainNotInstalled,
+        _ => RemoteError::failed("the toolchain database is corrupt"),
+    }
+}

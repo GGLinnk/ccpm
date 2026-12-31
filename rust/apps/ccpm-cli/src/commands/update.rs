@@ -2,17 +2,13 @@
 
 use anyhow::{Context, Result};
 
-use crate::context::ProjectEnv;
+use crate::context::{self, ProjectEnv};
 
 /// Re-resolve the dependency graph and rewrite `ccpm.lock`.
 pub fn run() -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let env = ProjectEnv::load(&cwd, None, None)?;
-    let target = env
-        .plugin
-        .toolchain()
-        .context("the devkitPro toolchain is not installed; run `ccpm toolchain install`")?
-        .target;
+    let target = context::require_toolchain(&env.plugin)?.target;
 
     let lockfile = ccpm_resolver::resolve(
         env.package.manifest(),

@@ -246,6 +246,7 @@ dependencies = [
  "ccpm-logging",
  "ccpm-manifest",
  "ccpm-plugin",
+ "ccpm-plugin-protocol",
  "ccpm-resolver",
  "ccpm-toolchain",
  "ccpm-workspace",
