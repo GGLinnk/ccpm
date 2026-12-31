@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use ccpm_http::ByteLimit;
 use tar::Archive;
 
-use crate::decompress::decompress;
+use crate::decompress::{DecompressError, decompress, expands_past};
 use crate::error::{Error, Result};
 use crate::prefix::InstallPrefix;
 
@@ -19,7 +19,7 @@ use crate::prefix::InstallPrefix;
 /// The `.PKGINFO`, `.MTREE`, `.BUILDINFO`, and `.INSTALL` metadata entries are
 /// skipped; every other entry is unpacked under the prefix root.
 /// Entries whose path would escape the prefix are skipped by the archive reader.
-/// Nothing is written when the archive decompresses to more than `limit`.
+/// Nothing is written when the archive decompresses or unpacks to more than `limit`.
 pub(crate) fn extract_package(
     archive: &[u8],
     prefix: &InstallPrefix,
@@ -30,10 +30,14 @@ pub(crate) fn extract_package(
         package: package.to_owned(),
         source,
     };
-    let decompressed = decompress(archive, limit).map_err(|source| Error::PackageDecompress {
+    let refused = |source| Error::PackageDecompress {
         package: package.to_owned(),
         source,
-    })?;
+    };
+    let decompressed = decompress(archive, limit).map_err(refused)?;
+    if expands_past(&decompressed, limit).map_err(fail)? {
+        return Err(refused(DecompressError::TooLarge { limit }));
+    }
     let mut tar = Archive::new(decompressed.as_slice());
     let mut installed = Vec::new();
     for entry in tar.entries().map_err(fail)? {
@@ -62,7 +66,7 @@ mod tests {
     use ccpm_http::DEFAULT_DECOMPRESSED_LIMIT;
 
     use super::*;
-    use crate::decompress::DecompressError;
+    use crate::decompress::sparse_archive;
 
     #[test]
     fn recognizes_metadata_entries() {
@@ -73,6 +77,29 @@ mod tests {
         assert!(!is_metadata(Path::new(
             "opt/devkitpro/libnx/include/switch.h"
         )));
+    }
+
+    #[test]
+    fn writes_nothing_from_a_package_whose_entry_expands_past_the_limit() {
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gzip, &sparse_archive("opt/sparse", 1024 * 1024)).unwrap();
+        let package = gzip.finish().unwrap();
+        let temp = tempfile::TempDir::new().unwrap();
+        let prefix = InstallPrefix::new(temp.path()).unwrap();
+
+        let refused = extract_package(&package, &prefix, "pkg", ByteLimit::new(64 * 1024));
+
+        assert!(
+            matches!(
+                refused,
+                Err(Error::PackageDecompress {
+                    source: DecompressError::TooLarge { .. },
+                    ..
+                }),
+            ),
+            "{refused:?}",
+        );
+        assert!(!prefix.root().join("opt").exists());
     }
 
     #[test]
