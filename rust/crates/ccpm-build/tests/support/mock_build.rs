@@ -6,11 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ccpm_backend::{
-    BuildBackend, CompileUnit, Error as BackendError, LinkSpec, Result as BackendResult,
+    BuildBackend, BuiltFile, CompileUnit, Diagnostic, Error as BackendError, LinkSpec,
+    Result as BackendResult,
 };
 use ccpm_core::BackendKind;
 
-use super::{COMPILE_ERROR, PARTIAL_OUTPUT, Stage};
+use super::{COMPILE_ERROR, COMPILE_WARNING, PARTIAL_OUTPUT, Stage};
 
 /// A build backend that records each request into the output it produces.
 pub(super) struct MockBuild {
@@ -34,11 +35,9 @@ impl BuildBackend for MockBuild {
         BackendKind::native()
     }
 
-    fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
-        if fs::read_to_string(&unit.source)
-            .unwrap()
-            .contains(COMPILE_ERROR)
-        {
+    fn compile(&self, unit: &CompileUnit) -> BackendResult<BuiltFile> {
+        let source = fs::read_to_string(&unit.source).unwrap();
+        if source.contains(COMPILE_ERROR) {
             return Err(tool_failure("cc"));
         }
         self.interruption(Stage::Compile, &unit.object)?;
@@ -50,20 +49,27 @@ impl BuildBackend for MockBuild {
         let lines: Vec<String> = includes.chain(defines).collect();
         // Like a compiler, the mock does not create the object's directory.
         fs::write(&unit.object, lines.join("\n")).unwrap();
-        Ok(unit.object.clone())
+        let mut built = BuiltFile::silent(&unit.object);
+        if source.contains(COMPILE_WARNING) {
+            built.diagnostics.push(Diagnostic {
+                tool: "cc".to_owned(),
+                text: format!("warning in {}", super::file_name(&unit.source)),
+            });
+        }
+        Ok(built)
     }
 
-    fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<BuiltFile> {
         self.interruption(Stage::Archive, output)?;
         let members: Vec<String> = objects
             .iter()
             .map(|object| object.display().to_string())
             .collect();
         fs::write(output, members.join("\n")).unwrap();
-        Ok(output.to_path_buf())
+        Ok(BuiltFile::silent(output))
     }
 
-    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
+    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<BuiltFile> {
         if self.link_fails.load(Ordering::SeqCst) {
             return Err(tool_failure("ld"));
         }
@@ -86,12 +92,12 @@ impl BuildBackend for MockBuild {
                 .map(|library| format!("library:{library}")),
         );
         fs::write(&spec.output, lines.join("\n")).unwrap();
-        Ok(spec.output.clone())
+        Ok(BuiltFile::silent(&spec.output))
     }
 
-    fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
+    fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<BuiltFile> {
         fs::write(object, fs::read(data_file).unwrap()).unwrap();
-        Ok(object.to_path_buf())
+        Ok(BuiltFile::silent(object))
     }
 }
 

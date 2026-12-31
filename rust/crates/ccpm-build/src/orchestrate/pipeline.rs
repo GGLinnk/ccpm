@@ -45,10 +45,16 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         layout: &layout,
     });
     let packaging = planner.add_application(request.package)?;
-    let execution = execute(&planner.finish(), request.backends.build())?;
+    let execution = execute(
+        &planner.finish(),
+        request.backends.build(),
+        request.on_diagnostic,
+    )?;
 
     // Package the linked executable into the target's final artifact.
-    let artifact = request.backends.packaging().package(&packaging)?;
+    let packaged = request.backends.packaging().package(&packaging)?;
+    packaged.diagnostics.iter().for_each(request.on_diagnostic);
+    let artifact = packaged.path;
 
     tracing::info!(
         artifact = %artifact.display(),

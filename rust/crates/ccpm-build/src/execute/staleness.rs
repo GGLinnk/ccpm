@@ -80,15 +80,16 @@ fn lists_an_outdating_file(depfile: &Path, outdates: impl Fn(&Path) -> bool) -> 
 /// Run the step that makes an output, and record its inputs once it has succeeded.
 ///
 /// The record is emptied first, so an interrupted step leaves one that matches no inputs.
-pub(super) fn make_recorded(
+pub(super) fn make_recorded<T>(
     action: &StepAction,
     record: &str,
-    make: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+    make: impl FnOnce() -> Result<T>,
+) -> Result<T> {
     let path = record_path(action);
     write(&path, "")?;
-    make()?;
-    write(&path, record)
+    let made = make()?;
+    write(&path, record)?;
+    Ok(made)
 }
 
 /// Store a record.

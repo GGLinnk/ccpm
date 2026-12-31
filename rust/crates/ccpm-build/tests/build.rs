@@ -7,7 +7,9 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use ccpm_build::Error;
-use support::{COMPILE_ERROR, PARTIAL_OUTPUT, Project, SYSTEM_INCLUDE, Stage, file_name};
+use support::{
+    COMPILE_ERROR, COMPILE_WARNING, PARTIAL_OUTPUT, Project, SYSTEM_INCLUDE, Stage, file_name,
+};
 
 /// A demo project: a registry dependency and one path library in the default merge mode.
 fn demo_project() -> Project {
@@ -124,6 +126,30 @@ fn data_project() -> Project {
     );
     project.write("data/blob.bin", "old bytes");
     project
+}
+
+#[test]
+fn what_the_tools_of_a_build_report_reaches_the_caller() {
+    let project = demo_project();
+    project.write("source/main.cpp", COMPILE_WARNING);
+
+    project.build().unwrap();
+
+    assert_eq!(
+        project.take_reported(),
+        ["packaged demoapp", "warning in main.cpp"],
+    );
+}
+
+#[test]
+fn a_failed_build_still_reports_the_warnings_of_its_other_units() {
+    let project = demo_project();
+    project.write("source/main.cpp", COMPILE_WARNING);
+    project.write("source/broken.cpp", COMPILE_ERROR);
+
+    project.build().unwrap_err();
+
+    assert_eq!(project.take_reported(), ["warning in main.cpp"]);
 }
 
 #[test]

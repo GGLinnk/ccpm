@@ -169,6 +169,7 @@ pub fn run_build(env: &ProjectEnv, profile: Profile) -> Result<BuildReport> {
         profile,
         toolchain: &toolchain,
         backends: &backends,
+        on_diagnostic: &|diagnostic| eprintln!("{diagnostic}"),
     }) {
         Ok(report) => Ok(report),
         Err(BuildError::Backend(BackendError::MissingPackages {

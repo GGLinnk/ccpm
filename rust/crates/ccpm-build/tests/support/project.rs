@@ -23,6 +23,7 @@ pub struct Project {
     root: TempDir,
     link_fails: Arc<AtomicBool>,
     interrupted: Arc<Mutex<Option<Stage>>>,
+    reported: Mutex<Vec<String>>,
 }
 
 impl Project {
@@ -32,7 +33,15 @@ impl Project {
             root: TempDir::new().unwrap(),
             link_fails: Arc::default(),
             interrupted: Arc::default(),
+            reported: Mutex::default(),
         }
+    }
+
+    /// What the tools of the builds since the last call reported, in any order.
+    pub fn take_reported(&self) -> Vec<String> {
+        let mut reported = std::mem::take(&mut *self.reported.lock().unwrap());
+        reported.sort();
+        reported
     }
 
     /// The absolute form of a path relative to the application directory.
@@ -109,6 +118,9 @@ impl Project {
             profile: Profile::Dev,
             toolchain: &MockToolchain,
             backends: &backends,
+            on_diagnostic: &|diagnostic| {
+                self.reported.lock().unwrap().push(diagnostic.text.clone());
+            },
         })
     }
 

@@ -1,17 +1,23 @@
-//! A plugin that answers the handshake and the toolchain query, for the tests of `ccpm`.
+//! A plugin for the tests of `ccpm`, which makes the files of a build without any toolchain.
 //!
-//! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain.
+//! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain: `ready` builds.
 //! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
+//! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes.
+//! A source holding `#warning` compiles with a diagnostic.
 
 use std::collections::BTreeMap;
 use std::env;
-use std::io;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
+use ccpm_backend::{BuiltFile, Diagnostic};
 use ccpm_core::Target;
 use ccpm_plugin_protocol::{
-    Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message,
-    write_message,
+    Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response,
+    read_message, write_message,
 };
+use ccpm_toolchain::ToolchainDescription;
 
 /// What the fake plugin reads of the host's opening message.
 #[derive(serde::Deserialize)]
@@ -34,7 +40,7 @@ fn main() -> Result<(), Error> {
             protocol_version: spoken_protocol(),
             name: "fake".to_owned(),
             version: "0.0.0".to_owned(),
-            targets: vec![Target::new("switch").expect("\"switch\" is a valid target identifier")],
+            targets: vec![switch()],
             capabilities: vec![
                 Capability::Package,
                 Capability::Build,
@@ -44,14 +50,85 @@ fn main() -> Result<(), Error> {
         },
     )?;
     loop {
-        let _request: Request = match read_message(&mut input) {
+        let request: Request = match read_message(&mut input) {
             Ok(request) => request,
             Err(Error::Disconnected) => return Ok(()),
             Err(error) => return Err(error),
         };
-        let response: Response = Err(toolchain_refusal());
+        let response: Response = match env::var("FAKE_PLUGIN_TOOLCHAIN").as_deref() {
+            Ok("ready") => serve(request),
+            Ok("missing") => Err(RemoteError::ToolchainNotInstalled),
+            _ => Err(RemoteError::failed("the toolchain database is corrupt")),
+        };
         write_message(&mut output, &response)?;
     }
+}
+
+/// Answer one request as a working backend would.
+fn serve(request: Request) -> Response {
+    let reply = match request {
+        Request::ToolchainInfo { target } => Reply::Toolchain(ToolchainDescription {
+            target,
+            c_compiler: PathBuf::from("cc"),
+            cxx_compiler: PathBuf::from("c++"),
+            compile_flags: Vec::new(),
+            link_flags: Vec::new(),
+            target_defines: Vec::new(),
+            system_include_dirs: Vec::new(),
+            system_library_dirs: Vec::new(),
+            default_libraries: Vec::new(),
+        }),
+        Request::EnsureInstalled { .. } => Reply::Done,
+        Request::ResolvedMeta { .. } => Reply::ResolvedMeta(None),
+        Request::Compile { unit } => {
+            let source = fs::read_to_string(&unit.source).map_err(failed)?;
+            let mut built = make("compile", &unit.source, &unit.object)?;
+            if source.contains("#warning") {
+                built.diagnostics.push(Diagnostic {
+                    tool: "fake-cc".to_owned(),
+                    text: format!("{}: warning: #warning", unit.source.display()),
+                });
+            }
+            Reply::Built(built)
+        }
+        Request::Archive { output, .. } => Reply::Built(make("archive", &output, &output)?),
+        Request::Link { spec, .. } => Reply::Built(make("link", &spec.output, &spec.output)?),
+        Request::EmbedData { data_file, object } => {
+            Reply::Built(make("embed", &data_file, &object)?)
+        }
+        Request::Package { request } => {
+            let artifact = request
+                .output_dir
+                .join(format!("{}.nro", request.package_name));
+            Reply::Built(make("package", &request.executable, &artifact)?)
+        }
+        _ => return Err(RemoteError::failed("unexpected request")),
+    };
+    Ok(reply)
+}
+
+/// Write `output`, and note in the journal what was made from `input`.
+fn make(operation: &str, input: &Path, output: &Path) -> Result<BuiltFile, RemoteError> {
+    fs::write(output, operation).map_err(failed)?;
+    if let Some(journal) = env::var_os("FAKE_PLUGIN_JOURNAL") {
+        let mut journal = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(journal)
+            .map_err(failed)?;
+        writeln!(journal, "{operation} {}", input.display()).map_err(failed)?;
+    }
+    Ok(BuiltFile::silent(output))
+}
+
+/// A failure of the fake plugin's own work.
+fn failed(error: io::Error) -> RemoteError {
+    RemoteError::failed(error.to_string())
+}
+
+/// The one target the fake plugin builds for.
+fn switch() -> Target {
+    Target::new("switch").expect("\"switch\" is a valid target identifier")
 }
 
 /// The protocol version the handshake declares.
@@ -60,12 +137,4 @@ fn spoken_protocol() -> u32 {
         .ok()
         .and_then(|version| version.parse().ok())
         .unwrap_or(PROTOCOL_VERSION)
-}
-
-/// The error answering the toolchain query.
-fn toolchain_refusal() -> RemoteError {
-    match env::var("FAKE_PLUGIN_TOOLCHAIN").as_deref() {
-        Ok("missing") => RemoteError::ToolchainNotInstalled,
-        _ => RemoteError::failed("the toolchain database is corrupt"),
-    }
 }

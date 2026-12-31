@@ -11,3 +11,6 @@ pub const PARTIAL_OUTPUT: &str = "partial";
 
 /// The registry packages the mock package backend resolves.
 pub const REGISTRY_PACKAGES: [&str; 3] = ["switch-curl", "switch-deko3d", "switch-zlib"];
+
+/// A source line that makes the mock compiler report a warning.
+pub const COMPILE_WARNING: &str = "#warning";

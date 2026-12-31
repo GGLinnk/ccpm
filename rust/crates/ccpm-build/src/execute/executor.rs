@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use ccpm_backend::BuildBackend;
+use ccpm_backend::{BuildBackend, Diagnostic};
 use rayon::prelude::*;
 
 use crate::error::{Error, Result, reject_failed_steps};
@@ -25,11 +25,16 @@ enum Outcome {
 ///
 /// A step is out of date when a step it needs ran, or when its files or inputs changed.
 /// A failed step keeps the steps needing it from running, and the others still run.
+/// What the tools of a step report reaches `report` as soon as the step ends.
 ///
 /// # Errors
 ///
 /// The failure of the one step that failed, or [`Error::StepsFailed`] holding each of them.
-pub(crate) fn execute(graph: &BuildGraph, backend: &dyn BuildBackend) -> Result<Execution> {
+pub(crate) fn execute(
+    graph: &BuildGraph,
+    backend: &dyn BuildBackend,
+    report: &(dyn Fn(&Diagnostic) + Sync),
+) -> Result<Execution> {
     let mut outcomes = vec![Outcome::Current; graph.steps().len()];
     let mut failures: BTreeMap<usize, Error> = BTreeMap::new();
     let mut execution = Execution::default();
@@ -66,7 +71,9 @@ pub(crate) fn execute(graph: &BuildGraph, backend: &dyn BuildBackend) -> Result<
             .par_iter()
             .map(|(index, record)| {
                 let step = &graph.steps()[*index];
-                (*index, run(step, record, backend))
+                let result = run(step, record, backend)
+                    .map(|diagnostics| diagnostics.iter().for_each(report));
+                (*index, result)
             })
             .collect();
         for (index, result) in results {
@@ -126,8 +133,8 @@ fn report_compiles(
     }
 }
 
-/// Make the output of one step, and record what made it.
-fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<()> {
+/// Make the output of one step, record what made it, and return what its tools reported.
+fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<Vec<Diagnostic>> {
     let action = &step.action;
     if let Some(directory) = action.output().parent() {
         fs::create_dir_all(directory).map_err(|source| Error::Io {
@@ -136,14 +143,14 @@ fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<()>
         })?;
     }
     staleness::make_recorded(action, record, || {
-        match action {
+        let built = match action {
             StepAction::Compile(unit) => {
                 tracing::debug!(source = %unit.source.display(), "compiling unit");
-                backend.compile(unit)?;
+                backend.compile(unit)?
             }
             StepAction::Embed { data_file, object } => {
                 tracing::debug!(data_file = %data_file.display(), "embedding data file");
-                backend.embed_data(data_file, object)?;
+                backend.embed_data(data_file, object)?
             }
             StepAction::Archive { objects, output } => {
                 tracing::info!(
@@ -152,7 +159,7 @@ fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<()>
                     objects = objects.len(),
                     "archiving",
                 );
-                backend.archive(objects, output)?;
+                backend.archive(objects, output)?
             }
             StepAction::Link { objects, spec } => {
                 tracing::info!(
@@ -160,10 +167,10 @@ fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<()>
                     objects = objects.len(),
                     "linking",
                 );
-                backend.link(objects, spec)?;
+                backend.link(objects, spec)?
             }
-        }
-        Ok(())
+        };
+        Ok(built.diagnostics)
     })
 }
 

@@ -235,6 +235,33 @@ fn login_refuses_what_cannot_be_a_token() {
 }
 
 #[test]
+fn a_build_prints_what_the_compiler_reports_with_the_log_off() {
+    let home = Home::new();
+    home.install_fake_plugin();
+    fs::write(
+        home.0.path().join("ccpm.toml"),
+        format!(
+            "{DEMO_MANIFEST}[package.build]\nsources = [\"source\"]\n\
+                 [targets]\nswitch = [\"fake\"]\n"
+        ),
+    )
+    .unwrap();
+    fs::create_dir(home.0.path().join("source")).unwrap();
+    fs::write(home.0.path().join("source").join("main.c"), "#warning\n").unwrap();
+
+    let output = home.run(
+        &["--log-level", "off", "build"],
+        &[("FAKE_PLUGIN_TOOLCHAIN", "ready")],
+        "",
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}", printed(&output));
+    assert!(stderr.contains("fake-cc reported:"), "{stderr}");
+    assert!(stderr.contains("main.c: warning: #warning"), "{stderr}");
+}
+
+#[test]
 fn toolchain_status_reports_why_a_plugin_could_not_describe_its_toolchain() {
     let home = Home::new();
     home.install_fake_plugin();
