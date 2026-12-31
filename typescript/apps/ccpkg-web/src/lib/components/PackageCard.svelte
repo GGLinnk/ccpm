@@ -3,7 +3,7 @@
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { CubeTransparent, ChevronRight } from '@steeze-ui/heroicons';
 	import OriginBadge from './OriginBadge.svelte';
-	import type { PackageSummary } from '#lib/api.js';
+	import type { PackageSummary } from '#lib/registry/package-summary.js';
 
 	let { pkg }: { pkg: PackageSummary } = $props();
 </script>

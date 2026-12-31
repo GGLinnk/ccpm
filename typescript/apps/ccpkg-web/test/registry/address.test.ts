@@ -4,7 +4,7 @@ const configure = (server?: string, url?: string) =>
 	mock.module('$app/env/private', () => ({ CCPKG_SERVER: server, CCPKG_URL: url }));
 
 configure();
-const { canonicalUrl, registryUrl } = await import('../src/lib/registry.js');
+const { canonicalUrl, registryUrl } = await import('../../src/lib/registry/address.js');
 
 describe('registry addresses', () => {
 	beforeEach(() => configure());

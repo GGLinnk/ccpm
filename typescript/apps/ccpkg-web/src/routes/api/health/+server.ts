@@ -1,4 +1,4 @@
-import { isRegistryOnline } from '#lib/api.js';
+import { isRegistryOnline } from '#lib/registry/api.js';
 import type { RequestHandler } from './$types';
 
 /** Same-origin probe the browser polls to track registry availability. */

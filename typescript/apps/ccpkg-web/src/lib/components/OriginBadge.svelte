@@ -2,7 +2,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { ArchiveBox, ArrowPath, ShieldCheck } from '@steeze-ui/heroicons';
-	import type { Origin, OriginSource } from '#lib/api.js';
+	import type { Origin } from '#lib/registry/origin.js';
+	import type { OriginSource } from '#lib/registry/origin-source.js';
 
 	let {
 		origin,

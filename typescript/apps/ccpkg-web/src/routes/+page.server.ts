@@ -1,4 +1,4 @@
-import { fetchPackages } from '#lib/api.js';
+import { fetchPackages } from '#lib/registry/api.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {

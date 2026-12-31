@@ -1,37 +1,6 @@
-import { registryUrl } from './registry';
-
-/** How a package version got into the registry. */
-export type Origin = 'archive' | 'rebuild' | 'manifest';
-
-/** Upstream coordinates carried by rebuilt packages when the registry knows them. */
-export interface OriginSource {
-	git?: string;
-	rev?: string;
-}
-
-/** One newline-delimited record from the sparse index. */
-export interface PackageRecord {
-	name: string;
-	vers: string;
-	deps: Dependency[];
-	cksum: string;
-	links?: string;
-	yanked: boolean;
-	origin?: Origin;
-	source?: OriginSource;
-}
-
-export interface Dependency {
-	name: string;
-	req: string;
-}
-
-/** Compact entry returned by the list endpoint; carries the latest version's origin. */
-export interface PackageSummary {
-	name: string;
-	origin?: Origin;
-	source?: OriginSource;
-}
+import { registryUrl } from './address.js';
+import type { PackageRecord } from './package-record.js';
+import type { PackageSummary } from './package-summary.js';
 
 const get = async (path: string): Promise<Response> => {
 	const res = await fetch(`${registryUrl()}${path}`);
@@ -53,9 +22,11 @@ export const isRegistryOnline = async (): Promise<boolean> => {
 	}
 };
 
-/** Every package known to the registry, sorted by name. Accepts the legacy
- *  `string[]` shape so older servers still parse; those entries surface as
- *  summaries with no origin set. */
+/**
+ * Every package known to the registry, sorted by name.
+ * @remarks
+ * The registry lists bare names, or summaries that also carry an origin.
+ */
 export const fetchPackages = async (): Promise<PackageSummary[]> => {
 	const res = await get('/api/v1/packages');
 	const payload = (await res.json()) as Array<string | PackageSummary>;
