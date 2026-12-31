@@ -1,13 +1,4 @@
-//! Periodic and on-demand mirror refresh.
-//!
-//! A background worker thread refreshes the devkitPro mirror automatically
-//! once a week, and -- when manual mode is enabled -- on demand at most once
-//! an hour. Both paths funnel through the single worker thread, so a refresh
-//! never runs twice at once; index writes are additionally serialized by the
-//! storage write lock, so a refresh and an HTTP publish never corrupt the
-//! index.
-
-mod error;
+//! The background worker refreshing the mirror.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -21,18 +12,10 @@ use ccpm_http::ByteLimit;
 
 use crate::error::{Error, Result};
 use crate::mirror;
+use crate::schedule::ManualOutcome;
+use crate::schedule::constants::{AUTO_REFRESH_INTERVAL, MANUAL_REFRESH_COOLDOWN, RETRY_BACKOFF};
 use crate::schedule::error::LastRunError;
 use crate::storage::Storage;
-
-/// Automatic mirror refresh cadence: once a week.
-const AUTO_REFRESH_INTERVAL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-
-/// Minimum spacing between accepted manual refreshes: once an hour.
-const MANUAL_REFRESH_COOLDOWN: Duration = Duration::from_secs(60 * 60);
-
-/// After a failed refresh, wait at least this long before retrying, so a
-/// persistent upstream failure cannot busy-loop the worker.
-const RETRY_BACKOFF: Duration = Duration::from_secs(60 * 60);
 
 /// A handle to the background mirror worker.
 pub struct MirrorService {
@@ -51,21 +34,6 @@ struct MirrorState {
     last_manual: Option<SystemTime>,
     /// Whether a refresh is running right now.
     running: bool,
-}
-
-/// The outcome of a manual-refresh request.
-pub enum ManualOutcome {
-    /// A refresh was scheduled.
-    Scheduled,
-    /// A refresh is already running.
-    AlreadyRunning,
-    /// The worker has stopped, so no refresh will run.
-    WorkerStopped,
-    /// The hourly cooldown has not elapsed yet.
-    TooSoon {
-        /// How long until a manual refresh is allowed again.
-        retry_after: Duration,
-    },
 }
 
 impl MirrorService {

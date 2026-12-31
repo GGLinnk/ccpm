@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use ccpm_ccpkg::{IndexRecord, index_path};
 
 use crate::error::{Error, Result};
+use crate::storage::{AddOutcome, YankOutcome};
 
 /// The data directory of a running registry.
 ///
@@ -236,22 +237,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // rename overwrites the destination atomically on the same filesystem on
     // both Unix and Windows; the temp sits beside the target to guarantee it.
     fs::rename(&temp, path)
-}
-
-/// The outcome of [`Storage::add_version`].
-pub enum AddOutcome {
-    /// The version and its archive were added.
-    Added,
-    /// A record with that version already existed; nothing changed.
-    AlreadyPresent,
-}
-
-/// The outcome of [`Storage::set_yank`].
-pub enum YankOutcome {
-    /// The version's yank flag was set.
-    Done,
-    /// No such published version exists.
-    NotFound,
 }
 
 #[cfg(test)]
