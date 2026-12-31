@@ -1,7 +1,7 @@
 //! Native package backend, backed by the pure-Rust pacman provider.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ccpm_backend::{Error, PackageBackend, PackageMeta, Result};
 use ccpm_core::BackendKind;
@@ -49,12 +49,16 @@ impl NativePackageBackend {
             .set_decompressed_limit(limit);
     }
 
+    /// Lock the provider state.
+    ///
+    /// The client replaces its index whole, so a request that panicked leaves a usable client.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Run `body` against the client, fetching the repository index first.
     fn with_index<T>(&self, body: impl FnOnce(&mut PacmanClient) -> Result<T>) -> Result<T> {
-        let mut state = self
-            .state
-            .lock()
-            .expect("the provider mutex is not poisoned");
+        let mut state = self.state();
         if !state.refreshed {
             state.client.refresh().map_err(provider_error)?;
             state.refreshed = true;
@@ -69,10 +73,7 @@ impl PackageBackend for NativePackageBackend {
     }
 
     fn refresh_indexes(&self) -> Result<()> {
-        let mut state = self
-            .state
-            .lock()
-            .expect("the provider mutex is not poisoned");
+        let mut state = self.state();
         state.client.refresh().map_err(provider_error)?;
         state.refreshed = true;
         Ok(())
@@ -87,9 +88,7 @@ impl PackageBackend for NativePackageBackend {
     }
 
     fn installed(&self, name: &str) -> Result<bool> {
-        self.state
-            .lock()
-            .expect("the provider mutex is not poisoned")
+        self.state()
             .client
             .installed(name)
             .map_err(provider_error)
@@ -153,6 +152,8 @@ fn provider_error(source: ccpm_pacman::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -168,6 +169,23 @@ mod tests {
         let backend = NativePackageBackend::new(temp.path().join("prefix")).unwrap();
         // An empty request must not touch the network.
         assert!(backend.ensure_installed(&[]).is_ok());
+    }
+
+    #[test]
+    fn a_request_that_panicked_does_not_stop_the_next_ones() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let backend = NativePackageBackend::new(temp.path().join("prefix")).unwrap();
+        let panicked = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _guard = backend.state.lock().unwrap();
+                    panic!("a request failing while it holds the client");
+                })
+                .join()
+        });
+        assert!(panicked.is_err());
+
+        assert!(!backend.installed("switch-glm").unwrap());
     }
 
     #[test]
