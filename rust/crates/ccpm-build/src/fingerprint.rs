@@ -1,6 +1,7 @@
 //! Incremental-build staleness checks.
 
 use std::fs;
+use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -16,10 +17,57 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// The prerequisite paths listed in a compiler-emitted `.d` depfile.
-fn depfile_prerequisites(text: &str) -> Vec<&str> {
-    text.split_whitespace()
-        .filter(|token| *token != "\\" && !token.ends_with(':'))
-        .collect()
+///
+/// The quoting is that of GNU make, as GCC writes it.
+/// A backslash escapes a blank or `#`, `$$` stands for `$`, and any other backslash is literal.
+fn depfile_prerequisites(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => {
+                let mut backslashes = 1;
+                while characters.next_if_eq(&'\\').is_some() {
+                    backslashes += 1;
+                }
+                match characters.peek() {
+                    // Before a blank, pairs stand for one backslash and an odd one escapes it.
+                    Some(&blank @ (' ' | '\t')) => {
+                        word.extend(repeat_n('\\', backslashes >> 1));
+                        if backslashes & 1 == 1 {
+                            word.push(blank);
+                            characters.next();
+                        }
+                    }
+                    Some('#') => {
+                        word.extend(repeat_n('\\', backslashes - 1));
+                        word.push('#');
+                        characters.next();
+                    }
+                    // A backslash ending a line continues the rule.
+                    Some('\r' | '\n') => word.extend(repeat_n('\\', backslashes - 1)),
+                    _ => word.extend(repeat_n('\\', backslashes)),
+                }
+            }
+            '$' => {
+                characters.next_if_eq(&'$');
+                word.push('$');
+            }
+            ' ' | '\t' | '\r' | '\n' => end_word(&mut words, &mut word),
+            _ => word.push(character),
+        }
+    }
+    end_word(&mut words, &mut word);
+    words
+}
+
+/// Keep a finished word of a depfile as a prerequisite, unless it is empty or names a target.
+fn end_word(words: &mut Vec<String>, word: &mut String) {
+    if !word.is_empty() && !word.ends_with(':') {
+        words.push(word.clone());
+    }
+    word.clear();
 }
 
 /// Read a stored record, if one exists.
@@ -83,7 +131,7 @@ fn is_stale(source: &Path, object: &Path) -> bool {
     let depfile = object.with_extension("d");
     if let Ok(text) = fs::read_to_string(&depfile) {
         for prerequisite in depfile_prerequisites(&text) {
-            if modified(Path::new(prerequisite)).is_some_and(|time| time > object_time) {
+            if modified(Path::new(&prerequisite)).is_some_and(|time| time > object_time) {
                 return true;
             }
         }
@@ -93,6 +141,8 @@ fn is_stale(source: &Path, object: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tempfile::TempDir;
 
     use super::*;
@@ -133,6 +183,46 @@ mod tests {
         let depfile = "obj/main.o: source/main.cpp \\\n  include/app.h\ninclude/app.h:\n";
         let prerequisites = depfile_prerequisites(depfile);
         assert_eq!(prerequisites, ["source/main.cpp", "include/app.h"]);
+    }
+
+    #[test]
+    fn reads_the_quoting_the_compiler_writes() {
+        let depfile = "C:\\obj\\a\\ b.o: C:\\src\\a\\ b.c \\\r\n  inc/cost$$.h inc/\\#1.h dir\\\\\\ name.h\r\n";
+        assert_eq!(
+            depfile_prerequisites(depfile),
+            ["C:\\src\\a b.c", "inc/cost$.h", "inc/#1.h", "dir\\ name.h"],
+        );
+    }
+
+    #[test]
+    fn a_changed_header_under_a_path_with_a_space_makes_its_object_stale() {
+        let temp = TempDir::new().unwrap();
+        let source = temp.path().join("main.c");
+        let header = temp.path().join("inc dir").join("value.h");
+        let object = temp.path().join("main.o");
+        fs::create_dir_all(header.parent().unwrap()).unwrap();
+        for path in [&source, &header, &object] {
+            fs::write(path, "").unwrap();
+        }
+        // The compiler escapes each space of a path in the depfile it writes.
+        let escaped = |path: &Path| path.display().to_string().replace(' ', "\\ ");
+        fs::write(
+            temp.path().join("main.d"),
+            format!(
+                "{}: {} \\\n {}\n",
+                escaped(&object),
+                escaped(&source),
+                escaped(&header)
+            ),
+        )
+        .unwrap();
+        set_modified(&source, SystemTime::UNIX_EPOCH);
+        set_modified(&header, SystemTime::UNIX_EPOCH);
+        assert!(!is_stale(&source, &object));
+
+        set_modified(&header, SystemTime::now() + Duration::from_secs(60));
+
+        assert!(is_stale(&source, &object));
     }
 
     #[test]
