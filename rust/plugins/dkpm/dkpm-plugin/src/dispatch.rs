@@ -136,6 +136,7 @@ fn remote_error(error: ccpm_backend::Error) -> RemoteError {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
 
     use ccpm_backend::{
         CompileUnit, Error, LinkSpec, PackageMeta, PackageRequest, Result as BackendResult,
@@ -291,16 +292,56 @@ mod tests {
         ));
     }
 
+    /// A build backend keeping what it was asked to archive.
+    #[derive(Default)]
+    struct RecordingArchiver {
+        request: Mutex<Option<(Vec<PathBuf>, PathBuf)>>,
+    }
+
+    impl BuildBackend for RecordingArchiver {
+        fn kind(&self) -> BackendKind {
+            BackendKind::native()
+        }
+        fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
+            Stub.compile(unit)
+        }
+        fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+            *self.request.lock().unwrap() = Some((objects.to_vec(), output.to_path_buf()));
+            Ok(output.to_path_buf())
+        }
+        fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
+            Stub.link(objects, spec)
+        }
+        fn embed_data(&self, data_file: &Path, output_dir: &Path) -> BackendResult<PathBuf> {
+            Stub.embed_data(data_file, output_dir)
+        }
+    }
+
     #[test]
-    fn an_archive_request_is_answered_by_the_build_backend() {
+    fn an_archive_request_reaches_the_build_backend_whole() {
+        let archiver = RecordingArchiver::default();
+        let capabilities = Capabilities {
+            package: &Stub,
+            toolchain: Some(ToolchainCapabilities {
+                toolchain: &Stub,
+                build: &archiver,
+                packaging: &Stub,
+                debug: &Stub,
+            }),
+        };
+        let objects = vec![PathBuf::from("a.o"), PathBuf::from("b.o")];
         let request = Request::Archive {
-            objects: vec![PathBuf::from("a.o")],
+            objects: objects.clone(),
             output: PathBuf::from("libfoo.a"),
         };
 
-        let response = dispatch(&request, &capabilities());
+        let response = dispatch(&request, &capabilities);
 
         assert_eq!(response, Ok(Reply::Artifact(PathBuf::from("libfoo.a"))));
+        assert_eq!(
+            archiver.request.into_inner().unwrap(),
+            Some((objects, PathBuf::from("libfoo.a"))),
+        );
     }
 
     #[test]
