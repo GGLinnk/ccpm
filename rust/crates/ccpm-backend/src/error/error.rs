@@ -82,8 +82,7 @@ pub enum Error {
         message: String,
     },
 
-    /// An IO or underlying-subsystem failure occurred during a backend
-    /// operation.
+    /// An IO or underlying-subsystem failure occurred during a backend operation.
     #[error("backend operation failed")]
     Io {
         /// The underlying error.

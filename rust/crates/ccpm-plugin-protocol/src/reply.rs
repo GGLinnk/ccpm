@@ -8,8 +8,8 @@ use crate::error::RemoteError;
 
 /// The successful result of a [`Request`](crate::Request).
 ///
-/// One variant covers each result shape the capability traits return; the
-/// host matches the variant it expects for the request it sent.
+/// One variant covers each result shape the capability traits return.
+/// The host matches the variant it expects for the request it sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Reply {

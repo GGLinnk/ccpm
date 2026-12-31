@@ -10,8 +10,8 @@ use crate::lockfile::LockedSource;
 pub struct LockedPackage {
     /// Resolved package name.
     pub name: String,
-    /// Resolved version string, as reported by the package source; this may
-    /// be a semantic version, a pacman version, or a git revision.
+    /// Resolved version string, as the package source reports it.
+    /// It is a semantic version, a pacman version or a git revision.
     pub version: String,
     /// SHA-256 checksum of the resolved package, when one is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]

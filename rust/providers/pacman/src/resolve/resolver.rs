@@ -9,10 +9,10 @@ use crate::resolve::{ResolutionPlan, ResolvedPackage};
 
 /// Resolve a request against `db` into a dependency-ordered plan.
 ///
-/// Each requested name is either a package or a group; a group expands to its
-/// members. Every selected package's `%DEPENDS%` are followed transitively.
-/// A dependency not present in `db` is skipped: pacman dependencies may be
-/// virtual or satisfied from a repository outside the resolved set.
+/// Each requested name is either a package or a group, which expands to its members.
+/// Every selected package's `%DEPENDS%` are followed transitively.
+/// A dependency not present in `db` is skipped.
+/// Pacman dependencies may be virtual, or satisfied from a repository outside the resolved set.
 pub(crate) fn resolve(db: &SyncDb, request: &ResolveRequest) -> Result<ResolutionPlan> {
     let mut roots = Vec::new();
     for name in request.names() {
