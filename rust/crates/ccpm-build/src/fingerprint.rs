@@ -1,4 +1,4 @@
-//! Incremental-build staleness checks.
+//! What the incremental build records and compares to skip work.
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
