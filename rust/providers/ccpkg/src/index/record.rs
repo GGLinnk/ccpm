@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::index::IndexDependency;
+
 /// One published version of a package, as recorded in the sparse index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexRecord {
@@ -21,13 +23,4 @@ pub struct IndexRecord {
     /// but never chosen for a new resolve.
     #[serde(default)]
     pub yanked: bool,
-}
-
-/// A dependency edge recorded in an [`IndexRecord`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IndexDependency {
-    /// The dependency's package name.
-    pub name: String,
-    /// The semantic-version requirement on the dependency.
-    pub req: String,
 }

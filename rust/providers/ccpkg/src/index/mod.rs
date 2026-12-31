@@ -4,11 +4,13 @@
 //! HTTP. Each file is newline-delimited JSON: one [`IndexRecord`] per
 //! published version, in publication order.
 
+mod dependency;
 mod path;
 mod record;
 
+pub use dependency::IndexDependency;
 pub use path::index_path;
-pub use record::{IndexDependency, IndexRecord};
+pub use record::IndexRecord;
 
 use crate::error::{Error, Result};
 
