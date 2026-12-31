@@ -3,6 +3,7 @@ name = "ccpm-toolchain"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "The generic build-toolchain abstraction."
 

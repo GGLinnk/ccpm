@@ -3,6 +3,7 @@ name = "ccpm-plugin"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "The ccpm plugin store, discovery, and plugin manifest."
 

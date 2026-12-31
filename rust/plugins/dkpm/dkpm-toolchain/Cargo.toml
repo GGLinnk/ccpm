@@ -3,6 +3,7 @@ name = "dkpm-toolchain"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "devkitPro discovery, target presets, and toolchain flag generation."
 

@@ -3,6 +3,7 @@ name = "ccpm-pacman"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "Pure-Rust pacman repository client: sync databases, dependency resolution, and package installation."
 

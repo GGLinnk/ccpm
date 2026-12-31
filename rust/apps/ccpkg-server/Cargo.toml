@@ -3,6 +3,7 @@ name = "ccpkg-server"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "The ccpkg registry server: serves the sparse index and accepts publishes."
 

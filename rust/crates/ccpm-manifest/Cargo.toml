@@ -3,6 +3,7 @@ name = "ccpm-manifest"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "ccpm.toml and ccpm.lock parsing, serialization, and validation."
 

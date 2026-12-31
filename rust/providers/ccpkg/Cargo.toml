@@ -3,6 +3,7 @@ name = "ccpm-ccpkg"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 publish.workspace = true
 description = "Client for the ccpkg registry: the sparse package index and its records."
 
