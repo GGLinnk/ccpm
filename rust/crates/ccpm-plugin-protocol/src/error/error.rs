@@ -28,7 +28,10 @@ pub enum Error {
     },
 
     /// The host and plugin speak incompatible protocol versions.
-    #[error("plugin speaks protocol v{plugin}, host speaks v{host}")]
+    #[error(
+        "plugin speaks protocol v{plugin}, host speaks v{host}: \
+         install ccpm and the plugin from the same release"
+    )]
     VersionMismatch {
         /// The protocol version the host speaks.
         host: u32,
