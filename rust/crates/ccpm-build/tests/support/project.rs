@@ -13,7 +13,7 @@ use tempfile::TempDir;
 
 use super::mock_build::MockBuild;
 use super::mock_debug::MockDebug;
-use super::mock_package::MockPackage;
+use super::mock_package::{Installed, MockPackage};
 use super::mock_packaging::MockPackaging;
 use super::mock_toolchain::MockToolchain;
 use super::{FIRST_VERSION, Stage};
@@ -27,6 +27,8 @@ pub struct Project {
     /// The version the package source offers.
     offered: Mutex<String>,
     lock_write: Mutex<LockWrite>,
+    installed: Installed,
+    replaced: Mutex<Vec<String>>,
 }
 
 impl Project {
@@ -39,6 +41,8 @@ impl Project {
             reported: Mutex::default(),
             offered: Mutex::new(FIRST_VERSION.to_owned()),
             lock_write: Mutex::new(LockWrite::Allowed),
+            installed: Installed::default(),
+            replaced: Mutex::default(),
         }
     }
 
@@ -97,6 +101,29 @@ impl Project {
     /// Let every following build change the lockfile, or refuse it.
     pub fn set_lock_write(&self, write: LockWrite) {
         *self.lock_write.lock().unwrap() = write;
+    }
+
+    /// Make the installed packages be these, each with its version.
+    pub fn hold(&self, packages: &[(&str, &str)]) {
+        *self.installed.lock().unwrap() = packages
+            .iter()
+            .map(|&(name, version)| (name.to_owned(), version.to_owned()))
+            .collect();
+    }
+
+    /// Each installed package with its version, in order of name.
+    pub fn held(&self) -> Vec<(String, String)> {
+        self.installed
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, version)| (name.clone(), version.clone()))
+            .collect()
+    }
+
+    /// What the builds since the last call said they replace.
+    pub fn take_replaced(&self) -> Vec<String> {
+        std::mem::take(&mut *self.replaced.lock().unwrap())
     }
 
     /// Make every following link fail, or succeed again.
@@ -176,6 +203,7 @@ impl Project {
             Box::new(MockPackage {
                 kind: BackendKind::native(),
                 version: self.offered.lock().unwrap().clone(),
+                installed: Arc::clone(&self.installed),
             }),
             Box::new(MockBuild {
                 kind,
@@ -194,6 +222,9 @@ impl Project {
             profile: Profile::Dev,
             targets,
             lock_write: *self.lock_write.lock().unwrap(),
+            on_replacement: &|replacement| {
+                self.replaced.lock().unwrap().push(replacement.to_string());
+            },
             on_diagnostic: &|diagnostic| {
                 self.reported.lock().unwrap().push(diagnostic.text.clone());
             },

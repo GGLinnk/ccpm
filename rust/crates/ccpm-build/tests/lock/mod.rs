@@ -32,6 +32,7 @@ fn source(backend: &str, version: &str) -> MockPackage {
     MockPackage {
         kind: BackendKind::new(backend).unwrap(),
         version: version.to_owned(),
+        installed: Default::default(),
     }
 }
 
@@ -106,6 +107,7 @@ fn a_build_refuses_a_source_that_moved_and_leaves_the_lockfile() {
     project.application("switch-zlib = {}\n");
     project.build().unwrap();
     project.offer(NEXT_VERSION);
+    project.hold(&[]);
 
     let error = project.build().unwrap_err();
 
@@ -117,6 +119,7 @@ fn a_build_refuses_a_source_that_moved_and_leaves_the_lockfile() {
                     package: "switch-zlib".to_owned(),
                     locked: vec![FIRST_VERSION.to_owned()],
                     offered: NEXT_VERSION.to_owned(),
+                    installed: None,
                 }],
         ),
         "{error:?}",
@@ -142,6 +145,11 @@ fn only_moving_the_versions_takes_what_the_source_offers() {
     assert!(outcome.written);
     assert_eq!(locked(&project), [entry("switch-zlib", NEXT_VERSION)]);
     project.build().unwrap();
+    assert_eq!(project.held(), [entry("switch-zlib", NEXT_VERSION)]);
+    assert_eq!(
+        project.take_replaced(),
+        ["switch-zlib 0.5.0-1 is installed, and is replaced by the locked 0.6.0-1"],
+    );
 }
 
 #[test]
@@ -374,4 +382,38 @@ fn a_package_recorded_once_for_each_target_keeps_one_order_whichever_is_built() 
 
         assert!(!outcome.written);
     }
+}
+
+#[test]
+fn a_build_uses_the_installed_copy_of_a_locked_version_after_the_source_moved() {
+    let project = Project::new();
+    project.application("switch-zlib = {}\n");
+    project.build().unwrap();
+    project.offer(NEXT_VERSION);
+
+    project.build().unwrap();
+
+    assert_eq!(project.held(), [entry("switch-zlib", FIRST_VERSION)]);
+    assert_eq!(lock_text(&project), ZLIB_LOCK);
+    assert!(project.take_replaced().is_empty());
+}
+
+#[test]
+fn a_build_installs_what_is_not_installed_as_locked_and_says_what_it_replaces() {
+    let project = Project::new();
+    project.application("switch-curl = {}\nswitch-deko3d = {}\nswitch-zlib = {}\n");
+    project.build().unwrap();
+    assert!(project.take_replaced().is_empty());
+    project.hold(&[("switch-curl", "0.4.0-1"), ("switch-zlib", FIRST_VERSION)]);
+
+    project.build().unwrap();
+
+    assert_eq!(
+        project.held(),
+        ["switch-curl", "switch-deko3d", "switch-zlib"].map(|name| entry(name, FIRST_VERSION)),
+    );
+    assert_eq!(
+        project.take_replaced(),
+        ["switch-curl 0.4.0-1 is installed, and is replaced by the locked 0.5.0-1"],
+    );
 }

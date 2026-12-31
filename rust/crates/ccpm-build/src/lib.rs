@@ -16,5 +16,5 @@ pub use lock::{
     LockOutcome, LockRequest, LockTarget, LockWrite, LockedVersions, lock_project, read_lockfile,
     resolve_project,
 };
-pub use orchestrate::{BuildReport, BuildRequest, BuiltPackage, TargetBuild, build};
+pub use orchestrate::{BuildReport, BuildRequest, BuiltPackage, Replacement, TargetBuild, build};
 pub use plan::BuildLayout;

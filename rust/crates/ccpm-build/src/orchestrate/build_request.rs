@@ -5,7 +5,7 @@ use ccpm_core::Profile;
 use ccpm_workspace::Project;
 
 use crate::lock::LockWrite;
-use crate::orchestrate::TargetBuild;
+use crate::orchestrate::{Replacement, TargetBuild};
 
 /// The inputs to a build.
 pub struct BuildRequest<'a> {
@@ -19,4 +19,6 @@ pub struct BuildRequest<'a> {
     pub lock_write: LockWrite,
     /// Receives what the tools of the build report, warnings among it, as each step ends.
     pub on_diagnostic: &'a (dyn Fn(&Diagnostic) + Sync),
+    /// Receives each installed package the build is about to replace.
+    pub on_replacement: &'a (dyn Fn(&Replacement) + Sync),
 }

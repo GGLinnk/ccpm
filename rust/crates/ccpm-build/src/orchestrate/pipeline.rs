@@ -1,9 +1,8 @@
 //! The build orchestrator.
 
-use ccpm_manifest::LockedSource;
-
 use crate::error::{Error, Result, reject_failed_steps};
 use crate::lock::{LockRequest, LockTarget, LockedVersions, lock_project};
+use crate::orchestrate::install::install_missing;
 use crate::orchestrate::target_plan::TargetPlan;
 use crate::orchestrate::{BuildReport, BuildRequest};
 
@@ -40,18 +39,9 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         write: request.lock_write,
     })?;
 
-    // Verify every required registry package is installed.
-    for (build, lock) in request.targets.iter().zip(&locked.resolutions) {
-        let registry_packages: Vec<String> = lock
-            .packages
-            .iter()
-            .filter(|locked| matches!(locked.source, LockedSource::Registry { .. }))
-            .map(|locked| locked.name.clone())
-            .collect();
-        build
-            .backends
-            .package()
-            .ensure_installed(&registry_packages)?;
+    // Install the registry packages of each target that are not installed as locked.
+    for (build, resolution) in request.targets.iter().zip(&locked.resolutions) {
+        install_missing(build.backends.package(), resolution, request.on_replacement)?;
     }
 
     // Plan every target before running any, so that no plan finds half of a build made.
