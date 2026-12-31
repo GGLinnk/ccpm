@@ -86,7 +86,10 @@ impl Home {
         fs::create_dir_all(&directory).unwrap();
         fs::write(
             directory.join("plugin.toml"),
-            "[plugin]\nname = \"fake\"\nversion = \"0.0.0\"\nprotocol-version = 1\n",
+            format!(
+                "[plugin]\nname = \"fake\"\nversion = \"0.0.0\"\n\
+                 protocol-version = {PROTOCOL_VERSION}\n"
+            ),
         )
         .unwrap();
         let built = Path::new(env!("CARGO_BIN_EXE_ccpm"))

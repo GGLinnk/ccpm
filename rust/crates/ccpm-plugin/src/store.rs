@@ -210,6 +210,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::PROTOCOL_VERSION;
 
     /// Write a minimal plugin directory and return its path.
     fn write_plugin(parent: &Path, name: &str) -> PathBuf {
@@ -217,7 +218,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join(MANIFEST_FILE_NAME),
-            format!("[plugin]\nname = \"{name}\"\nversion = \"0.1.0\"\nprotocol-version = 1\n"),
+            format!(
+                "[plugin]\nname = \"{name}\"\nversion = \"0.1.0\"\n\
+                 protocol-version = {PROTOCOL_VERSION}\n"
+            ),
         )
         .unwrap();
         dir

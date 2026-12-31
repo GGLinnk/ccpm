@@ -50,7 +50,8 @@ mod tests {
     /// Build a handle for a plugin named `name` rooted at `root`.
     fn installed(name: &str, root: &str) -> InstalledPlugin {
         let manifest = PluginManifest::from_toml_str(&format!(
-            "[plugin]\nname = \"{name}\"\nversion = \"0.1.0\"\nprotocol-version = 1\n",
+            "[plugin]\nname = \"{name}\"\nversion = \"0.1.0\"\n\
+             protocol-version = {PROTOCOL_VERSION}\n",
         ))
         .unwrap();
         InstalledPlugin::new(manifest, PathBuf::from(root))
