@@ -1,8 +1,10 @@
 //! Whether a package name can name a file.
 
+use ccpm_core::{windows_device, windows_drops_the_end};
+
 use crate::validate::ValidationError;
 use crate::validate::constants::{
-    FIRST_PRINTABLE_CHARACTER, FORBIDDEN_CHARACTERS, MAX_PACKAGE_NAME_BYTES, WINDOWS_DEVICE_NAMES,
+    FIRST_PRINTABLE_CHARACTER, FORBIDDEN_CHARACTERS, MAX_PACKAGE_NAME_BYTES,
 };
 
 /// Refuse a package name that is not exactly one path component on every supported host.
@@ -23,13 +25,12 @@ pub(super) fn check_package_name(name: &str) -> Result<(), ValidationError> {
             character,
         });
     }
-    // Windows drops a trailing dot or space, which would name another file.
-    if name.ends_with(['.', ' ']) {
+    if windows_drops_the_end(name) {
         return Err(ValidationError::PackageNameTrailingDotOrSpace {
             name: name.to_owned(),
         });
     }
-    if let Some(device) = device_of(name) {
+    if let Some(device) = windows_device(name) {
         return Err(ValidationError::PackageNameIsDevice {
             name: name.to_owned(),
             device,
@@ -43,15 +44,6 @@ pub(super) fn check_package_name(name: &str) -> Result<(), ValidationError> {
         });
     }
     Ok(())
-}
-
-/// The Windows device a file name stands for, when its part before the first dot names one.
-fn device_of(name: &str) -> Option<&'static str> {
-    let stem = name.split('.').next()?.trim_end_matches(' ');
-    WINDOWS_DEVICE_NAMES
-        .iter()
-        .copied()
-        .find(|device| stem.eq_ignore_ascii_case(device))
 }
 
 #[cfg(test)]
