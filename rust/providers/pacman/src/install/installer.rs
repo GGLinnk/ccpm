@@ -1,6 +1,6 @@
 //! Orchestrating download, verification, extraction, and recording.
 
-use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient};
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, ByteLimit, HttpClient};
 
 use crate::error::{Error, Result};
 use crate::install::extract::extract_package;
@@ -21,6 +21,7 @@ pub(crate) fn install(
     plan: &ResolutionPlan,
     prefix: &InstallPrefix,
     ledger: &mut InstallLedger,
+    decompressed_limit: ByteLimit,
 ) -> Result<Vec<InstallResult>> {
     let mut results = Vec::with_capacity(plan.len());
     for package in plan.packages() {
@@ -33,7 +34,7 @@ pub(crate) fn install(
         }
         let archive = fetch_package(http, repositories, &package.file_name)?;
         verify_sha256(&archive, &package.sha256, &package.name)?;
-        extract_package(&archive, prefix, &package.name)?;
+        extract_package(&archive, prefix, &package.name, decompressed_limit)?;
         let record = InstalledPackage {
             name: package.name.clone(),
             version: package.version.clone(),

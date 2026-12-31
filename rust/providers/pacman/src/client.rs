@@ -1,6 +1,6 @@
 //! The pacman repository client façade.
 
-use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient};
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, ByteLimit, DEFAULT_DECOMPRESSED_LIMIT, HttpClient};
 
 use crate::db::{PackageDesc, SyncDb};
 use crate::error::Result;
@@ -21,6 +21,7 @@ pub struct PacmanClient {
     prefix: InstallPrefix,
     http: HttpClient,
     index: SyncDb,
+    decompressed_limit: ByteLimit,
 }
 
 impl PacmanClient {
@@ -33,7 +34,15 @@ impl PacmanClient {
             prefix,
             http: HttpClient::new(),
             index: SyncDb::default(),
+            decompressed_limit: DEFAULT_DECOMPRESSED_LIMIT,
         }
+    }
+
+    /// Set the largest size a database or a package may decompress to.
+    ///
+    /// It is [`DEFAULT_DECOMPRESSED_LIMIT`] until set.
+    pub fn set_decompressed_limit(&mut self, limit: ByteLimit) {
+        self.decompressed_limit = limit;
     }
 
     /// Fetch every repository's sync database and rebuild the in-memory index.
@@ -43,7 +52,11 @@ impl PacmanClient {
             let bytes = self
                 .http
                 .get(&repository.db_url(), ARCHIVE_RESPONSE_LIMIT)?;
-            index.merge(SyncDb::from_db_bytes(&bytes, repository.name())?);
+            index.merge(SyncDb::from_db_bytes(
+                &bytes,
+                repository.name(),
+                self.decompressed_limit,
+            )?);
         }
         self.index = index;
         Ok(())
@@ -84,6 +97,7 @@ impl PacmanClient {
             &plan,
             &self.prefix,
             &mut ledger,
+            self.decompressed_limit,
         )
     }
 }

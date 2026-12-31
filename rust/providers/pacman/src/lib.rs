@@ -6,6 +6,7 @@
 
 mod client;
 mod db;
+mod decompress;
 mod error;
 mod install;
 mod prefix;
@@ -14,6 +15,7 @@ mod resolve;
 
 pub use client::PacmanClient;
 pub use db::{PackageDesc, SyncDb};
+pub use decompress::DecompressError;
 pub use error::{Error, Result};
 pub use install::{InstallLedger, InstallResult, InstalledPackage};
 pub use prefix::InstallPrefix;

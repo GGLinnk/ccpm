@@ -5,31 +5,35 @@
 //! are relocated under the prefix, which also resolves the hard links the
 //! toolchain packages carry between their tool binaries.
 
-use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
-use flate2::read::GzDecoder;
-use ruzstd::decoding::StreamingDecoder;
+use ccpm_http::ByteLimit;
 use tar::Archive;
 
+use crate::decompress::decompress;
 use crate::error::{Error, Result};
 use crate::prefix::InstallPrefix;
 
 /// Decompress and extract a package archive's data files into the prefix.
 ///
 /// The `.PKGINFO`, `.MTREE`, `.BUILDINFO`, and `.INSTALL` metadata entries are
-/// skipped; every other entry is unpacked under the prefix root. Entries whose
-/// path would escape the prefix are skipped by the archive reader.
+/// skipped; every other entry is unpacked under the prefix root.
+/// Entries whose path would escape the prefix are skipped by the archive reader.
+/// Nothing is written when the archive decompresses to more than `limit`.
 pub(crate) fn extract_package(
     archive: &[u8],
     prefix: &InstallPrefix,
     package: &str,
+    limit: ByteLimit,
 ) -> Result<Vec<PathBuf>> {
     let fail = |source| Error::Extract {
         package: package.to_owned(),
         source,
     };
-    let decompressed = decompress(archive, package)?;
+    let decompressed = decompress(archive, limit).map_err(|source| Error::PackageDecompress {
+        package: package.to_owned(),
+        source,
+    })?;
     let mut tar = Archive::new(decompressed.as_slice());
     let mut installed = Vec::new();
     for entry in tar.entries().map_err(fail)? {
@@ -45,38 +49,6 @@ pub(crate) fn extract_package(
     Ok(installed)
 }
 
-/// Decompress a package archive, detecting zstd, xz, or gzip by magic bytes.
-fn decompress(archive: &[u8], package: &str) -> Result<Vec<u8>> {
-    let fail = |source| Error::Extract {
-        package: package.to_owned(),
-        source,
-    };
-    let mut output = Vec::new();
-    match archive {
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => {
-            let mut decoder =
-                StreamingDecoder::new(archive).map_err(|error| fail(io::Error::other(error)))?;
-            decoder.read_to_end(&mut output).map_err(fail)?;
-        }
-        [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, ..] => {
-            let mut input = archive;
-            lzma_rs::xz_decompress(&mut input, &mut output)
-                .map_err(|error| fail(io::Error::other(error)))?;
-        }
-        [0x1f, 0x8b, ..] => {
-            GzDecoder::new(archive)
-                .read_to_end(&mut output)
-                .map_err(fail)?;
-        }
-        _ => {
-            return Err(fail(io::Error::other(
-                "unrecognized package compression (expected zstd, xz, or gzip)",
-            )));
-        }
-    }
-    Ok(output)
-}
-
 /// Whether an archive entry is package metadata rather than an installed file.
 fn is_metadata(path: &Path) -> bool {
     matches!(
@@ -87,7 +59,10 @@ fn is_metadata(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use ccpm_http::DEFAULT_DECOMPRESSED_LIMIT;
+
     use super::*;
+    use crate::decompress::DecompressError;
 
     #[test]
     fn recognizes_metadata_entries() {
@@ -101,10 +76,31 @@ mod tests {
     }
 
     #[test]
-    fn rejects_an_unrecognized_compression() {
+    fn writes_nothing_from_a_package_over_the_limit() {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(5);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "opt/file", &b"hello"[..])
+            .unwrap();
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gzip, &tar.into_inner().unwrap()).unwrap();
+        let package = gzip.finish().unwrap();
+
+        let temp = tempfile::TempDir::new().unwrap();
+        let prefix = InstallPrefix::new(temp.path()).unwrap();
+        let refused = extract_package(&package, &prefix, "pkg", ByteLimit::new(4));
         assert!(matches!(
-            decompress(b"not a compressed archive", "pkg"),
-            Err(Error::Extract { .. }),
+            refused,
+            Err(Error::PackageDecompress {
+                source: DecompressError::TooLarge { .. },
+                ..
+            }),
         ));
+        assert!(!prefix.root().join("opt").exists());
+
+        let installed = extract_package(&package, &prefix, "pkg", DEFAULT_DECOMPRESSED_LIMIT);
+        assert_eq!(installed.unwrap(), [prefix.root().join("opt/file")]);
     }
 }

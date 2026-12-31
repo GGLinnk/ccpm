@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use ccpm_http::ByteLimit;
+
 use crate::db::archive::read_desc_texts;
 use crate::db::desc::PackageDesc;
 use crate::error::{Error, Result};
@@ -26,9 +28,15 @@ impl SyncDb {
     }
 
     /// Build an index by decompressing and parsing a sync-database archive.
-    pub(crate) fn from_db_bytes(db_bytes: &[u8], repository: &str) -> Result<Self> {
+    ///
+    /// A compressed database that decompresses to more than `limit` is refused.
+    pub(crate) fn from_db_bytes(
+        db_bytes: &[u8],
+        repository: &str,
+        limit: ByteLimit,
+    ) -> Result<Self> {
         let mut db = SyncDb::default();
-        for text in read_desc_texts(db_bytes, repository)? {
+        for text in read_desc_texts(db_bytes, repository, limit)? {
             let desc = PackageDesc::parse(&text).map_err(|field| Error::Desc {
                 repository: repository.to_owned(),
                 field,
@@ -103,6 +111,8 @@ impl SyncDb {
 
 #[cfg(test)]
 mod tests {
+    use ccpm_http::DEFAULT_DECOMPRESSED_LIMIT;
+
     use super::*;
 
     fn desc(name: &str, groups: &[&str], depends: &[&str]) -> PackageDesc {
@@ -191,7 +201,10 @@ devkitPro builder <bot@devkitpro.org>
         gzip.write_all(&tar_bytes).unwrap();
         let db_bytes = gzip.finish().unwrap();
 
-        let db = SyncDb::from_db_bytes(&db_bytes, "dkp-libnx").unwrap();
+        let refused = SyncDb::from_db_bytes(&db_bytes, "dkp-libnx", ByteLimit::new(16));
+        assert!(matches!(refused, Err(Error::DatabaseDecompress { .. })));
+
+        let db = SyncDb::from_db_bytes(&db_bytes, "dkp-libnx", DEFAULT_DECOMPRESSED_LIMIT).unwrap();
         assert_eq!(db.len(), 1);
         let libnx = db.get("libnx").expect("libnx is indexed");
         assert_eq!(libnx.version, "4.0.0-1");

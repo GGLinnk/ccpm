@@ -2,29 +2,36 @@
 
 use std::io::Read;
 
-use flate2::read::GzDecoder;
+use ccpm_http::ByteLimit;
 use tar::Archive;
 
+use crate::decompress::{Compression, decompress};
 use crate::error::{Error, Result};
-
-/// The two-byte magic that prefixes a gzip stream.
-const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 /// Read the text of every `desc` entry in a repository sync-database archive.
 ///
 /// A sync database is a tar archive, usually gzip-compressed, holding one
 /// `<pkg>-<ver>/desc` text file per package.
-pub(crate) fn read_desc_texts(db_bytes: &[u8], repository: &str) -> Result<Vec<String>> {
-    let wrap = |source| Error::Database {
-        repository: repository.to_owned(),
-        source,
+pub(crate) fn read_desc_texts(
+    db_bytes: &[u8],
+    repository: &str,
+    limit: ByteLimit,
+) -> Result<Vec<String>> {
+    let decompressed;
+    let tar_bytes = if Compression::detect(db_bytes) == Some(Compression::Gzip) {
+        decompressed = decompress(db_bytes, limit).map_err(|source| Error::DatabaseDecompress {
+            repository: repository.to_owned(),
+            source,
+        })?;
+        decompressed.as_slice()
+    } else {
+        db_bytes
     };
     let mut texts = Vec::new();
-    if db_bytes.starts_with(&GZIP_MAGIC) {
-        collect_desc_texts(Archive::new(GzDecoder::new(db_bytes)), &mut texts).map_err(wrap)?;
-    } else {
-        collect_desc_texts(Archive::new(db_bytes), &mut texts).map_err(wrap)?;
-    }
+    collect_desc_texts(Archive::new(tar_bytes), &mut texts).map_err(|source| Error::Database {
+        repository: repository.to_owned(),
+        source,
+    })?;
     Ok(texts)
 }
 

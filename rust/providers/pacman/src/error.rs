@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use ccpm_http::HttpError;
 
+use crate::decompress::DecompressError;
+
 /// An error produced while operating a pacman repository client.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -39,12 +41,22 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    /// A repository database archive could not be decompressed or walked.
+    /// A repository database could not be decompressed.
+    #[error("decompressing the {repository} repository database failed")]
+    DatabaseDecompress {
+        /// The repository whose database failed to decompress.
+        repository: String,
+        /// The underlying cause.
+        #[source]
+        source: DecompressError,
+    },
+
+    /// A repository database archive could not be walked.
     #[error("reading the {repository} repository database failed")]
     Database {
         /// The repository whose database failed to read.
         repository: String,
-        /// The underlying decompression or archive cause.
+        /// The underlying archive cause.
         #[source]
         source: std::io::Error,
     },
@@ -69,12 +81,22 @@ pub enum Error {
         computed: String,
     },
 
-    /// A package archive could not be decompressed or extracted.
+    /// A package archive could not be decompressed.
+    #[error("decompressing {package} failed")]
+    PackageDecompress {
+        /// The package that failed to decompress.
+        package: String,
+        /// The underlying cause.
+        #[source]
+        source: DecompressError,
+    },
+
+    /// A package archive could not be extracted.
     #[error("extracting {package} failed")]
     Extract {
         /// The package that failed to extract.
         package: String,
-        /// The underlying decompression or archive cause.
+        /// The underlying archive cause.
         #[source]
         source: std::io::Error,
     },
