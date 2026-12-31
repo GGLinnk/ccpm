@@ -12,7 +12,9 @@ mod project;
 mod stage;
 
 pub use constants::{
-    COMPILE_ERROR, COMPILE_WARNING, PARTIAL_OUTPUT, REGISTRY_PACKAGES, SYSTEM_INCLUDE,
+    COMPILE_ERROR, COMPILE_WARNING, FIRST_VERSION, PARTIAL_OUTPUT, REGISTRY_PACKAGES,
+    SYSTEM_INCLUDE,
 };
+pub use mock_package::MockPackage;
 pub use project::{Project, file_name};
 pub use stage::Stage;

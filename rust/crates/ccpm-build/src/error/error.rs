@@ -76,6 +76,33 @@ pub enum Error {
         output: PathBuf,
     },
 
+    /// The lockfile of the project is there and cannot be read as one.
+    #[error("the lockfile of the project cannot be used")]
+    UnreadableLockfile {
+        /// Why it cannot.
+        #[source]
+        source: ccpm_manifest::Error,
+    },
+
+    /// The project has no lockfile, and none may be written.
+    #[error("{path} does not exist, and may not be written")]
+    LockfileMissing {
+        /// Where the lockfile would be.
+        path: PathBuf,
+    },
+
+    /// The lockfile records something else than the project depends on, and may not be written.
+    #[error(
+        "{path} no longer records what the project depends on for {}, and may not be written",
+        .packages.join(", ")
+    )]
+    LockfileOutdated {
+        /// The lockfile.
+        path: PathBuf,
+        /// The packages whose entries would change, in order of name.
+        packages: Vec<String>,
+    },
+
     /// Dependency resolution failed.
     #[error(transparent)]
     Resolve(#[from] ccpm_resolver::Error),

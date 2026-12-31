@@ -6,17 +6,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ccpm_backend::BackendSet;
-use ccpm_build::{BuildReport, BuildRequest, Error, TargetBuild, build};
+use ccpm_build::{BuildReport, BuildRequest, Error, LockWrite, TargetBuild, build};
 use ccpm_core::{BackendKind, Profile};
 use ccpm_workspace::{Project as Workspace, Selection};
 use tempfile::TempDir;
 
-use super::Stage;
 use super::mock_build::MockBuild;
 use super::mock_debug::MockDebug;
 use super::mock_package::MockPackage;
 use super::mock_packaging::MockPackaging;
 use super::mock_toolchain::MockToolchain;
+use super::{FIRST_VERSION, Stage};
 
 /// An application project tree in a temporary directory.
 pub struct Project {
@@ -24,6 +24,9 @@ pub struct Project {
     link_fails: Arc<AtomicBool>,
     interrupted: Arc<Mutex<Option<Stage>>>,
     reported: Mutex<Vec<String>>,
+    /// The version the package source offers.
+    offered: Mutex<String>,
+    lock_write: Mutex<LockWrite>,
 }
 
 impl Project {
@@ -34,6 +37,8 @@ impl Project {
             link_fails: Arc::default(),
             interrupted: Arc::default(),
             reported: Mutex::default(),
+            offered: Mutex::new(FIRST_VERSION.to_owned()),
+            lock_write: Mutex::new(LockWrite::Allowed),
         }
     }
 
@@ -82,6 +87,16 @@ impl Project {
             ),
         );
         self.write(&format!("{directory}/source/{directory}.c"), "");
+    }
+
+    /// Make the package source offer `version` of every package.
+    pub fn offer(&self, version: &str) {
+        version.clone_into(&mut self.offered.lock().unwrap());
+    }
+
+    /// Let every following build change the lockfile, or refuse it.
+    pub fn set_lock_write(&self, write: LockWrite) {
+        *self.lock_write.lock().unwrap() = write;
     }
 
     /// Make every following link fail, or succeed again.
@@ -158,7 +173,10 @@ impl Project {
     /// The mock backends, the build backend going by `kind`.
     fn backends(&self, kind: BackendKind) -> BackendSet {
         BackendSet::new(
-            Box::new(MockPackage),
+            Box::new(MockPackage {
+                kind: BackendKind::native(),
+                version: self.offered.lock().unwrap().clone(),
+            }),
             Box::new(MockBuild {
                 kind,
                 link_fails: Arc::clone(&self.link_fails),
@@ -175,6 +193,7 @@ impl Project {
             project,
             profile: Profile::Dev,
             targets,
+            lock_write: *self.lock_write.lock().unwrap(),
             on_diagnostic: &|diagnostic| {
                 self.reported.lock().unwrap().push(diagnostic.text.clone());
             },

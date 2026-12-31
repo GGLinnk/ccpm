@@ -1,5 +1,6 @@
 //! The application build pipeline, driven through `ccpm_build::build` with mock tools.
 
+mod lock;
 mod support;
 mod workspace_members;
 

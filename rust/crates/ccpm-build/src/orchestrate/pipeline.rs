@@ -1,17 +1,19 @@
 //! The build orchestrator.
 
-use ccpm_manifest::{LockedSource, Lockfile};
+use ccpm_manifest::LockedSource;
 
 use crate::error::{Error, Result, reject_failed_steps};
-use crate::lock::{merge_lockfiles, resolve_project, write_lockfile};
+use crate::lock::{LockRequest, LockTarget, LockedVersions, lock_project};
 use crate::orchestrate::target_plan::TargetPlan;
 use crate::orchestrate::{BuildReport, BuildRequest};
 
 /// Build the selected packages of a project, producing the artifacts of its applications.
 ///
+/// The build keeps the versions the lockfile locks.
+///
 /// # Errors
 ///
-/// Resolution and planning failures stop the build before any step runs.
+/// Locking, resolution and planning failures stop the build before any step runs.
 /// A failed step or packaging leaves the others running, and each is reported.
 pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let project = request.project;
@@ -22,16 +24,24 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     )
     .entered();
 
-    // Resolve the dependencies of the whole project and write its one lockfile.
-    let locks: Vec<Lockfile> = request
+    // Resolve the dependencies of the whole project and record them in its one lockfile.
+    let lock_targets: Vec<LockTarget<'_>> = request
         .targets
         .iter()
-        .map(|build| resolve_project(project, &build.toolchain.target(), build.backends.package()))
-        .collect::<Result<_>>()?;
-    write_lockfile(project, &merge_lockfiles(locks.iter().cloned()))?;
+        .map(|build| LockTarget {
+            target: build.toolchain.target(),
+            packages: build.backends.package(),
+        })
+        .collect();
+    let locked = lock_project(&LockRequest {
+        project,
+        targets: &lock_targets,
+        versions: LockedVersions::Keep,
+        write: request.lock_write,
+    })?;
 
     // Verify every required registry package is installed.
-    for (build, lock) in request.targets.iter().zip(&locks) {
+    for (build, lock) in request.targets.iter().zip(&locked.resolutions) {
         let registry_packages: Vec<String> = lock
             .packages
             .iter()

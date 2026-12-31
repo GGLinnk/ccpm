@@ -12,6 +12,9 @@ mod orchestrate;
 mod plan;
 
 pub use error::{Error, Result};
-pub use lock::{merge_lockfiles, resolve_project, write_lockfile};
+pub use lock::{
+    LockOutcome, LockRequest, LockTarget, LockWrite, LockedVersions, lock_project, read_lockfile,
+    resolve_project,
+};
 pub use orchestrate::{BuildReport, BuildRequest, BuiltPackage, TargetBuild, build};
 pub use plan::BuildLayout;

@@ -4,6 +4,7 @@ use ccpm_backend::Diagnostic;
 use ccpm_core::Profile;
 use ccpm_workspace::Project;
 
+use crate::lock::LockWrite;
 use crate::orchestrate::TargetBuild;
 
 /// The inputs to a build.
@@ -14,6 +15,8 @@ pub struct BuildRequest<'a> {
     pub profile: Profile,
     /// What is built for each target and backend.
     pub targets: &'a [TargetBuild<'a>],
+    /// Whether the build may change the lockfile.
+    pub lock_write: LockWrite,
     /// Receives what the tools of the build report, warnings among it, as each step ends.
     pub on_diagnostic: &'a (dyn Fn(&Diagnostic) + Sync),
 }

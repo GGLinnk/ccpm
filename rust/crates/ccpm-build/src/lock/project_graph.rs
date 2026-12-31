@@ -15,6 +15,7 @@ use crate::plan::path_directories;
 ///
 /// A workspace resolves every member the backend builds for the target, whatever is selected.
 /// Its members are listed in the lockfile, and its paths are relative to its root.
+/// What `held` locks is kept, as [`ccpm_resolver::resolve`] does.
 ///
 /// # Errors
 ///
@@ -23,21 +24,46 @@ pub fn resolve_project(
     project: &Project,
     target: &Target,
     package_backend: &dyn PackageBackend,
+    held: &Lockfile,
+) -> Result<Lockfile> {
+    walk_project(
+        project,
+        target,
+        &package_backend.kind(),
+        |manifest, directory| {
+            ccpm_resolver::resolve(manifest, directory, target, package_backend, held)
+        },
+    )
+}
+
+/// What `held` records of what a project depends on for one target and backend.
+pub(super) fn recorded_graph(
+    project: &Project,
+    target: &Target,
+    backend: &BackendKind,
+    held: &Lockfile,
+) -> Result<Lockfile> {
+    walk_project(project, target, backend, |manifest, directory| {
+        ccpm_resolver::resolve_from_lock(manifest, directory, target, held)
+    })
+}
+
+/// Walk from what `backend` builds of a project for `target`, spelling paths from its root.
+fn walk_project(
+    project: &Project,
+    target: &Target,
+    backend: &BackendKind,
+    walk: impl FnOnce(&Manifest, &Path) -> ccpm_resolver::Result<Lockfile>,
 ) -> Result<Lockfile> {
     if project.workspace().is_none() {
         let package = &project.members()[0];
-        return Ok(ccpm_resolver::resolve(
-            package.manifest(),
-            package.root(),
-            target,
-            package_backend,
-        )?);
+        return Ok(walk(package.manifest(), package.root())?);
     }
     let members = Manifest {
-        dependencies: members_of(project, target, &package_backend.kind()),
+        dependencies: members_of(project, target, backend),
         ..Manifest::default()
     };
-    let mut lockfile = ccpm_resolver::resolve(&members, project.root(), target, package_backend)?;
+    let mut lockfile = walk(&members, project.root())?;
     let directories = path_directories(&members.dependencies, project.root(), target)?;
     for locked in &mut lockfile.packages {
         if let LockedSource::Path { path } = &mut locked.source
