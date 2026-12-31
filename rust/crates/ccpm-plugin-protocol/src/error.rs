@@ -4,6 +4,14 @@
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// The peer closed the stream between two frames.
+    #[error("the plugin protocol peer closed the connection")]
+    Disconnected,
+
+    /// The stream ended after a frame had started.
+    #[error("the plugin protocol stream ended inside a frame")]
+    Truncated,
+
     /// A transport read or write failed.
     #[error("plugin protocol transport failed")]
     Io(#[from] std::io::Error),

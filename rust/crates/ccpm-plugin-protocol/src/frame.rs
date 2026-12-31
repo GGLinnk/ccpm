@@ -4,7 +4,7 @@
 //! bytes of JSON. The length cap rejects a corrupt or hostile prefix before
 //! a buffer is allocated for it.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -28,16 +28,43 @@ pub fn write_message<W: Write, T: Serialize>(writer: &mut W, message: &T) -> Res
 }
 
 /// Read one length-prefixed JSON frame and deserialize it.
+///
+/// # Errors
+///
+/// [`Error::Disconnected`] when the stream ends before a frame starts.
+/// [`Error::Truncated`] when it ends inside one.
+/// [`Error::Json`] leaves the stream at the next frame, the payload being read whole.
 pub fn read_message<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<T> {
-    let mut len_bytes = [0u8; 4];
-    reader.read_exact(&mut len_bytes)?;
+    let mut len_bytes = [0u8; size_of::<u32>()];
+    let started = read_start(reader, &mut len_bytes)?;
+    read_inside_frame(reader, &mut len_bytes[started..])?;
     let len = u32::from_be_bytes(len_bytes);
     if len > MAX_MESSAGE_LEN {
         return Err(Error::MessageTooLarge { len: len as usize });
     }
     let mut payload = vec![0u8; len as usize];
-    reader.read_exact(&mut payload)?;
+    read_inside_frame(reader, &mut payload)?;
     Ok(serde_json::from_slice(&payload)?)
+}
+
+/// Read the first bytes of a frame into `prefix`, returning how many arrived.
+fn read_start<R: Read>(reader: &mut R, prefix: &mut [u8]) -> Result<usize> {
+    loop {
+        match reader.read(prefix) {
+            Ok(0) => return Err(Error::Disconnected),
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(Error::Io(error)),
+        }
+    }
+}
+
+/// Fill `buffer` with bytes of a frame that has started.
+fn read_inside_frame<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Result<()> {
+    reader.read_exact(buffer).map_err(|error| match error.kind() {
+        ErrorKind::UnexpectedEof => Error::Truncated,
+        _ => Error::Io(error),
+    })
 }
 
 #[cfg(test)]
@@ -82,10 +109,36 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_truncated_frame() {
+    fn a_stream_ending_between_frames_is_a_disconnection() {
+        let mut cursor: &[u8] = &[];
+        let result: Result<Sample> = read_message(&mut cursor);
+        assert!(matches!(result, Err(Error::Disconnected)), "{result:?}");
+    }
+
+    #[test]
+    fn a_stream_ending_inside_a_length_prefix_is_truncated() {
+        let mut cursor: &[u8] = &[0, 0];
+        let result: Result<Sample> = read_message(&mut cursor);
+        assert!(matches!(result, Err(Error::Truncated)), "{result:?}");
+    }
+
+    #[test]
+    fn a_stream_ending_inside_a_payload_is_truncated() {
         // The prefix claims eight payload bytes; only two follow.
         let mut cursor: &[u8] = &[0, 0, 0, 8, 1, 2];
         let result: Result<Sample> = read_message(&mut cursor);
-        assert!(result.is_err());
+        assert!(matches!(result, Err(Error::Truncated)), "{result:?}");
+    }
+
+    #[test]
+    fn an_unreadable_payload_leaves_the_stream_at_the_next_frame() {
+        let mut buffer = vec![0, 0, 0, 1, b'{'];
+        write_message(&mut buffer, &7_u32).unwrap();
+        let mut cursor = buffer.as_slice();
+
+        let unreadable: Result<u32> = read_message(&mut cursor);
+
+        assert!(matches!(unreadable, Err(Error::Json(_))), "{unreadable:?}");
+        assert_eq!(read_message::<_, u32>(&mut cursor).unwrap(), 7);
     }
 }
