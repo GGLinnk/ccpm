@@ -10,9 +10,9 @@ description = "The ccpm host/plugin wire protocol: framing and handshake."
 workspace = true
 
 [dependencies]
-ccpm-backend = { version = "0.1.0", path = "../ccpm-backend" }
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
-ccpm-toolchain = { version = "0.1.0", path = "../ccpm-toolchain" }
+ccpm-backend.workspace = true
+ccpm-core.workspace = true
+ccpm-toolchain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

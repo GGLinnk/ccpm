@@ -10,10 +10,10 @@ description = "Native devkitPro backend implementation that shells out to devkit
 workspace = true
 
 [dependencies]
-ccpm-backend = { version = "0.1.0", path = "../../../crates/ccpm-backend" }
-ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
-ccpm-pacman = { version = "0.1.0", path = "../../../providers/pacman" }
-dkpm-toolchain = { version = "0.1.0", path = "../dkpm-toolchain" }
+ccpm-backend.workspace = true
+ccpm-core.workspace = true
+ccpm-pacman.workspace = true
+dkpm-toolchain.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

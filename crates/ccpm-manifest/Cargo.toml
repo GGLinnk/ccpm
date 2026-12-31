@@ -10,7 +10,7 @@ description = "ccpm.toml and ccpm.lock parsing, serialization, and validation."
 workspace = true
 
 [dependencies]
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+ccpm-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true

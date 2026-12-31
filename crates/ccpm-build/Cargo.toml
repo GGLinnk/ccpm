@@ -10,12 +10,12 @@ description = "Backend-agnostic build-graph orchestration."
 workspace = true
 
 [dependencies]
-ccpm-backend = { version = "0.1.0", path = "../ccpm-backend" }
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
-ccpm-manifest = { version = "0.1.0", path = "../ccpm-manifest" }
-ccpm-resolver = { version = "0.1.0", path = "../ccpm-resolver" }
-ccpm-toolchain = { version = "0.1.0", path = "../ccpm-toolchain" }
-ccpm-workspace = { version = "0.1.0", path = "../ccpm-workspace" }
+ccpm-backend.workspace = true
+ccpm-core.workspace = true
+ccpm-manifest.workspace = true
+ccpm-resolver.workspace = true
+ccpm-toolchain.workspace = true
+ccpm-workspace.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

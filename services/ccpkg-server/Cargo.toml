@@ -16,8 +16,8 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22.1"
-ccpm-ccpkg = { version = "0.1.0", path = "../../providers/ccpkg" }
-ccpm-pacman = { version = "0.1.0", path = "../../providers/pacman" }
+ccpm-ccpkg.workspace = true
+ccpm-pacman.workspace = true
 clap = { workspace = true, features = ["derive", "env"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

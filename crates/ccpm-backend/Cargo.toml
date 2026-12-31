@@ -10,6 +10,6 @@ description = "Backend capability trait definitions."
 workspace = true
 
 [dependencies]
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+ccpm-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true

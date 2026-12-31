@@ -10,7 +10,7 @@ description = "The generic build-toolchain abstraction."
 workspace = true
 
 [dependencies]
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
+ccpm-core.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

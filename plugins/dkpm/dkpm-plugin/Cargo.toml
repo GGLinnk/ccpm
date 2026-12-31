@@ -15,9 +15,9 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
-ccpm-backend = { version = "0.1.0", path = "../../../crates/ccpm-backend" }
-ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
-ccpm-plugin-protocol = { version = "0.1.0", path = "../../../crates/ccpm-plugin-protocol" }
-ccpm-toolchain = { version = "0.1.0", path = "../../../crates/ccpm-toolchain" }
-dkpm-backend = { version = "0.1.0", path = "../dkpm-backend" }
-dkpm-toolchain = { version = "0.1.0", path = "../dkpm-toolchain" }
+ccpm-backend.workspace = true
+ccpm-core.workspace = true
+ccpm-plugin-protocol.workspace = true
+ccpm-toolchain.workspace = true
+dkpm-backend.workspace = true
+dkpm-toolchain.workspace = true

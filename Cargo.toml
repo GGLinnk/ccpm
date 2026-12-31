@@ -15,7 +15,20 @@ unsafe_code = "forbid"
 
 [workspace.dependencies]
 anyhow = "1.0.102"
+ccpm-backend = { version = "0.1.0", path = "crates/ccpm-backend" }
+ccpm-build = { version = "0.1.0", path = "crates/ccpm-build" }
+ccpm-ccpkg = { version = "0.1.0", path = "providers/ccpkg" }
+ccpm-core = { version = "0.1.0", path = "crates/ccpm-core" }
+ccpm-manifest = { version = "0.1.0", path = "crates/ccpm-manifest" }
+ccpm-pacman = { version = "0.1.0", path = "providers/pacman" }
+ccpm-plugin = { version = "0.1.0", path = "crates/ccpm-plugin" }
+ccpm-plugin-protocol = { version = "0.1.0", path = "crates/ccpm-plugin-protocol" }
+ccpm-resolver = { version = "0.1.0", path = "crates/ccpm-resolver" }
+ccpm-toolchain = { version = "0.1.0", path = "crates/ccpm-toolchain" }
+ccpm-workspace = { version = "0.1.0", path = "crates/ccpm-workspace" }
 clap = { version = "4.6.1", features = ["derive", "env"] }
+dkpm-backend = { version = "0.1.0", path = "plugins/dkpm/dkpm-backend" }
+dkpm-toolchain = { version = "0.1.0", path = "plugins/dkpm/dkpm-toolchain" }
 flate2 = "1.1.9"
 home = "0.5.9"
 rayon = "1.12.0"

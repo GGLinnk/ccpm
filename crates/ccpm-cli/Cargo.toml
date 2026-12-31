@@ -16,15 +16,15 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22"
-ccpm-backend = { version = "0.1.0", path = "../ccpm-backend" }
-ccpm-build = { version = "0.1.0", path = "../ccpm-build" }
-ccpm-ccpkg = { version = "0.1.0", path = "../../providers/ccpkg" }
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
-ccpm-manifest = { version = "0.1.0", path = "../ccpm-manifest" }
-ccpm-plugin = { version = "0.1.0", path = "../ccpm-plugin" }
-ccpm-resolver = { version = "0.1.0", path = "../ccpm-resolver" }
-ccpm-toolchain = { version = "0.1.0", path = "../ccpm-toolchain" }
-ccpm-workspace = { version = "0.1.0", path = "../ccpm-workspace" }
+ccpm-backend.workspace = true
+ccpm-build.workspace = true
+ccpm-ccpkg.workspace = true
+ccpm-core.workspace = true
+ccpm-manifest.workspace = true
+ccpm-plugin.workspace = true
+ccpm-resolver.workspace = true
+ccpm-toolchain.workspace = true
+ccpm-workspace.workspace = true
 clap.workspace = true
 flate2.workspace = true
 home.workspace = true

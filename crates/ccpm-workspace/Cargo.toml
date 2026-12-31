@@ -10,8 +10,8 @@ description = "Workspace root and member discovery with profile and setting merg
 workspace = true
 
 [dependencies]
-ccpm-core = { version = "0.1.0", path = "../ccpm-core" }
-ccpm-manifest = { version = "0.1.0", path = "../ccpm-manifest" }
+ccpm-core.workspace = true
+ccpm-manifest.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -10,8 +10,8 @@ description = "devkitPro discovery, target presets, and toolchain flag generatio
 workspace = true
 
 [dependencies]
-ccpm-core = { version = "0.1.0", path = "../../../crates/ccpm-core" }
-ccpm-toolchain = { version = "0.1.0", path = "../../../crates/ccpm-toolchain" }
+ccpm-core.workspace = true
+ccpm-toolchain.workspace = true
 home.workspace = true
 thiserror.workspace = true
 
