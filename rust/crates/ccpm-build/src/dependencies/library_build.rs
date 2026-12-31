@@ -44,15 +44,6 @@ pub(crate) fn build_dependencies(
     layout: &BuildLayout,
 ) -> Result<LibraryBuild> {
     let graph = PathDependencies::walk(manifest, manifest_dir, target)?;
-    for shadowed in &graph.shadowed {
-        let built = &graph.packages[shadowed.built];
-        tracing::warn!(
-            package = %built.package.name,
-            built = %built.directory.display(),
-            ignored = %shadowed.directory.display(),
-            "one package name is declared by two directories, only the first is built",
-        );
-    }
     let mut build = LibraryBuild {
         include_dirs: graph.include_dirs(),
         ..LibraryBuild::default()

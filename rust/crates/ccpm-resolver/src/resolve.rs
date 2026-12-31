@@ -1,7 +1,9 @@
 //! Dependency graph resolution.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use ccpm_backend::PackageBackend;
 use ccpm_core::{PacmanVersion, PacmanVersionReq, Target};
@@ -13,13 +15,11 @@ use crate::error::{Error, Result};
 
 /// Resolve a manifest's dependency graph into a lockfile.
 ///
-/// The effective dependencies are the global `[dependencies]` table overlaid
-/// with the build target's `[targets.<target>.dependencies]` entries. Registry
-/// dependencies are resolved by their full package name verbatim and verified
-/// against `package_backend`, walking their transitive dependencies. Path
-/// dependencies are read recursively from disk. Git dependencies are locked
-/// without transitive resolution; they are recorded so `ccpm.lock` and
-/// `ccpm tree` are complete.
+/// The effective dependencies are `[dependencies]` overlaid with `[targets.<target>.dependencies]`.
+/// Registry dependencies are resolved by their full name verbatim, with their transitive dependencies.
+/// Each is verified against `package_backend`.
+/// Path dependencies are read recursively from disk, one directory per package name.
+/// Git dependencies are locked without their own dependencies, so `ccpm.lock` lists them.
 pub fn resolve(
     root_manifest: &Manifest,
     root_dir: &Path,
@@ -32,6 +32,7 @@ pub fn resolve(
         package_backend,
         resolved: BTreeMap::new(),
         visiting: BTreeSet::new(),
+        declared: BTreeMap::new(),
     };
     walker.resolve_manifest_dependencies(root_manifest, root_dir)?;
     let packages: Vec<LockedPackage> = walker.resolved.into_values().collect();
@@ -48,6 +49,18 @@ struct Walker<'a> {
     package_backend: &'a dyn PackageBackend,
     resolved: BTreeMap<String, LockedPackage>,
     visiting: BTreeSet<String>,
+    /// Lowercased package name to the path directory that declares it.
+    declared: BTreeMap<String, Declaration>,
+}
+
+/// A path directory declaring a package name.
+struct Declaration {
+    /// The name as the manifest writes it.
+    name: String,
+    /// The directory as the dependency reaches it.
+    directory: PathBuf,
+    /// The one spelling of the directory, equal for every path to it.
+    identity: PathBuf,
 }
 
 impl Walker<'_> {
@@ -165,8 +178,8 @@ impl Walker<'_> {
     }
 
     /// Resolve a path dependency, reading and recursing into its manifest.
-    fn resolve_path(&mut self, key: &str, dep_dir: &Path, path: String) -> Result<String> {
-        let manifest_path = dep_dir.join("ccpm.toml");
+    fn resolve_path(&mut self, key: &str, directory: &Path, path: String) -> Result<String> {
+        let manifest_path = directory.join("ccpm.toml");
         let manifest = Manifest::from_path(&manifest_path)?;
         let package =
             manifest
@@ -179,29 +192,57 @@ impl Walker<'_> {
         let name = package.name.clone();
         let version = package.version.to_string();
 
-        if self.resolved.contains_key(&name) {
+        if self.declare(&name, directory)? {
+            if self.visiting.contains(&name) {
+                return Err(Error::DependencyCycle { package: name });
+            }
             return Ok(name);
-        }
-        if self.visiting.contains(&name) {
-            return Err(Error::DependencyCycle { package: name });
         }
 
         self.visiting.insert(name.clone());
-        let dependencies = self.resolve_manifest_dependencies(&manifest, dep_dir)?;
+        let dependencies = self.resolve_manifest_dependencies(&manifest, directory)?;
         self.visiting.remove(&name);
 
         tracing::debug!(package = %name, version = %version, "resolved path dependency");
-        self.resolved.insert(
-            name.clone(),
-            LockedPackage {
+        // A registry or git entry of the same name stays the locked one.
+        self.resolved
+            .entry(name.clone())
+            .or_insert_with(|| LockedPackage {
                 name: name.clone(),
                 version,
                 checksum: None,
                 dependencies,
                 source: LockedSource::Path { path: path.into() },
-            },
-        );
+            });
         Ok(name)
+    }
+
+    /// Record the path directory declaring a package name, refusing a second one.
+    ///
+    /// Names differing only by letter case are one name, as their files are on some file systems.
+    /// Returns whether this directory already declared the name.
+    fn declare(&mut self, name: &str, directory: &Path) -> Result<bool> {
+        let identity = fs::canonicalize(directory).map_err(|source| Error::Directory {
+            path: directory.to_path_buf(),
+            source,
+        })?;
+        match self.declared.entry(name.to_lowercase()) {
+            Entry::Vacant(entry) => {
+                entry.insert(Declaration {
+                    name: name.to_owned(),
+                    directory: directory.to_path_buf(),
+                    identity,
+                });
+                Ok(false)
+            }
+            Entry::Occupied(entry) if entry.get().identity == identity => Ok(true),
+            Entry::Occupied(entry) => Err(Error::PackageNameCollision {
+                first_name: entry.get().name.clone(),
+                first_directory: entry.get().directory.clone(),
+                second_name: name.to_owned(),
+                second_directory: directory.to_path_buf(),
+            }),
+        }
     }
 
     /// Lock a git dependency without walking its transitive graph.
@@ -441,6 +482,96 @@ mod tests {
                 path: "displaylib".into(),
             },
         );
+    }
+
+    /// Write a library in `root/directory` declaring `name`, with these `[dependencies]` lines.
+    fn library(root: &Path, directory: &str, name: &str, dependencies: &str) {
+        let directory = root.join(directory);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join("ccpm.toml"),
+            format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nlanguage = \"c\"\n\
+                 kind = \"lib\"\n\n[lib]\n\n[dependencies]\n{dependencies}"
+            ),
+        )
+        .unwrap();
+    }
+
+    /// Resolve an application in `root` with these `[dependencies]` lines.
+    fn resolve_application(root: &Path, dependencies: &str) -> Result<Lockfile> {
+        let application = manifest(&format!(
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\nkind = \"app\"\n\n\
+             [dependencies]\n{dependencies}"
+        ));
+        resolve(
+            &application,
+            root,
+            &Target::new("switch").unwrap(),
+            &MockPackageBackend::empty(),
+        )
+    }
+
+    #[test]
+    fn refuses_two_directories_whose_names_differ_at_most_by_case() {
+        for second in ["gamma", "Gamma"] {
+            let temp = TempDir::new().unwrap();
+            library(temp.path(), "one", "gamma", "");
+            library(temp.path(), "two", second, "");
+
+            let result = resolve_application(
+                temp.path(),
+                "a = { path = \"one\" }\nb = { path = \"two\" }\n",
+            );
+
+            assert!(matches!(
+                result,
+                Err(Error::PackageNameCollision { first_directory, second_name, .. })
+                    if first_directory.ends_with("one") && second_name == second,
+            ));
+        }
+    }
+
+    #[test]
+    fn refuses_a_dependency_taking_the_name_of_the_package_that_uses_it() {
+        let temp = TempDir::new().unwrap();
+        library(temp.path(), "outer", "gamma", "g = { path = \"../inner\" }\n");
+        library(temp.path(), "inner", "gamma", "");
+
+        let result = resolve_application(temp.path(), "a = { path = \"outer\" }\n");
+
+        assert!(matches!(result, Err(Error::PackageNameCollision { .. })));
+    }
+
+    #[test]
+    fn walks_a_path_package_whose_name_a_git_dependency_takes() {
+        let temp = TempDir::new().unwrap();
+        library(temp.path(), "shared", "shared", "x = { path = \"../one\" }\n");
+        library(temp.path(), "one", "gamma", "");
+        library(temp.path(), "two", "gamma", "");
+
+        let result = resolve_application(
+            temp.path(),
+            "aaa = { path = \"two\" }\n\
+             shared = { git = \"https://example.invalid/lib.git\" }\n\
+             zzz = { path = \"shared\" }\n",
+        );
+
+        assert!(matches!(result, Err(Error::PackageNameCollision { .. })));
+    }
+
+    #[test]
+    fn accepts_one_directory_reached_by_two_paths() {
+        let temp = TempDir::new().unwrap();
+        library(temp.path(), "gamma", "gamma", "");
+
+        let lockfile = resolve_application(
+            temp.path(),
+            "a = { path = \"gamma\" }\nb = { path = \"gamma/../gamma\" }\n",
+        )
+        .unwrap();
+
+        assert_eq!(lockfile.packages.len(), 1);
     }
 
     #[test]

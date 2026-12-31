@@ -22,6 +22,32 @@ pub enum Error {
         manifest_path: PathBuf,
     },
 
+    /// Two path directories declare one package name, whatever its letter case.
+    #[error(
+        "{first_directory} declares package {first_name:?} and \
+         {second_directory} declares {second_name:?}: one name takes one directory"
+    )]
+    PackageNameCollision {
+        /// The name the first directory declares.
+        first_name: String,
+        /// The directory read first.
+        first_directory: PathBuf,
+        /// The name the second directory declares.
+        second_name: String,
+        /// The directory read second.
+        second_directory: PathBuf,
+    },
+
+    /// A path dependency's directory could not be identified.
+    #[error("failed to identify the dependency directory {path}")]
+    Directory {
+        /// The directory.
+        path: PathBuf,
+        /// The underlying filesystem error.
+        #[source]
+        source: std::io::Error,
+    },
+
     /// The dependency graph contains a cycle.
     #[error("dependency cycle through package {package:?}")]
     DependencyCycle {
@@ -41,9 +67,8 @@ pub enum Error {
 
     /// A dependency's required version is not the one the source offers.
     ///
-    /// The package backend reports a single available version; a source that
-    /// retains only the current version cannot satisfy a requirement that
-    /// version fails.
+    /// The package backend reports a single available version.
+    /// A source retaining only that version cannot satisfy a requirement it fails.
     #[error(
         "{dependency} {requirement} cannot be satisfied: \
          the package source offers only {available}"
