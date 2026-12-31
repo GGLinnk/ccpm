@@ -11,7 +11,7 @@ mod error;
 
 pub use backend::{
     AppMetadata, BuildBackend, BuiltFile, CompileLanguage, CompileUnit, DebugBackend, Diagnostic,
-    LinkSpec, PackageBackend, PackageMeta, PackageRequest, PackagingBackend,
+    LinkSpec, PackageBackend, PackageMeta, PackageRequest, PackagingBackend, PinnedPackage,
 };
 pub use backend_set::BackendSet;
 pub use error::{Error, Result};

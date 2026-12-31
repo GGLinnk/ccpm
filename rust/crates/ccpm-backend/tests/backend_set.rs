@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ccpm_backend::{
     AppMetadata, BackendSet, BuildBackend, BuiltFile, CompileUnit, DebugBackend, Error, LinkSpec,
-    PackageBackend, PackageMeta, PackageRequest, PackagingBackend, Result,
+    PackageBackend, PackageMeta, PackageRequest, PackagingBackend, PinnedPackage, Result,
 };
 use ccpm_core::BackendKind;
 
@@ -32,11 +32,14 @@ impl PackageBackend for Unsupported {
     fn resolved_meta(&self, _name: &str) -> Result<Option<PackageMeta>> {
         Err(unsupported("resolved_meta"))
     }
-    fn installed(&self, _name: &str) -> Result<bool> {
+    fn installed(&self, _name: &str) -> Result<Option<PinnedPackage>> {
         Err(unsupported("installed"))
     }
     fn ensure_installed(&self, _packages: &[String]) -> Result<()> {
         Err(unsupported("ensure_installed"))
+    }
+    fn install(&self, _packages: &[PinnedPackage]) -> Result<()> {
+        Err(unsupported("install"))
     }
 }
 

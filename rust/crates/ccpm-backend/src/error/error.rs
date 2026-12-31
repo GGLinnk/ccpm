@@ -55,6 +55,15 @@ pub enum Error {
         install_command: String,
     },
 
+    /// The package source does not offer the version to install.
+    #[error("the package source does not offer {package} {version}")]
+    PackageNotOffered {
+        /// The package.
+        package: String,
+        /// The version asked for.
+        version: String,
+    },
+
     /// An external tool exited unsuccessfully.
     #[error("external tool {tool} failed{}\n{stderr}", exit_status(*exit_code))]
     ToolFailed {
