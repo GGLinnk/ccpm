@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -157,6 +157,38 @@ pub fn serve_to_exit(environment: &[(&str, &str)]) -> (bool, String) {
         thread::sleep(POLL_INTERVAL);
     };
     (status.success(), fs::read_to_string(log_path).unwrap())
+}
+
+/// Run `ccpkg` to its end with `arguments`, returning what it printed.
+pub fn ccpkg(arguments: &[&str], environment: &[(&str, &str)]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ccpkg"))
+        .args(arguments)
+        .envs(environment.iter().copied())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+/// Serve a registry that has never mirrored until its log holds `expected`.
+///
+/// The first refresh starts at once, over the network.
+pub fn serve_until_logged(environment: &[(&str, &str)], expected: &str) {
+    let root = TempDir::new().unwrap();
+    let log_path = root.path().join("server.log");
+    let mut child = command(&root.path().join("data"), "127.0.0.1:0")
+        .envs(environment.iter().copied())
+        .stderr(File::create(&log_path).unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    let mut log = String::new();
+    while !log.contains(expected) && Instant::now() < deadline {
+        thread::sleep(POLL_INTERVAL);
+        log = fs::read_to_string(&log_path).unwrap();
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(log.contains(expected), "{log}");
 }
 
 /// A data directory holding one token and a mirror timestamp recent enough to stay offline.

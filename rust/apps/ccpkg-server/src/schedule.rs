@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ccpm_http::ByteLimit;
+
 use crate::error::{Error, Result};
 use crate::mirror;
 use crate::storage::Storage;
@@ -68,11 +70,17 @@ impl MirrorService {
     /// The worker refreshes a week after the last recorded success (persisted
     /// across restarts in `mirror-last-run`), and immediately on the first run
     /// of a registry that has never mirrored.
+    /// `decompressed_limit` bounds what each refresh decompresses.
     ///
     /// # Errors
     ///
     /// [`Error::MirrorWorker`] when the worker's thread cannot be started.
-    pub fn start(storage: Storage, data: &Path, manual_enabled: bool) -> Result<Self> {
+    pub fn start(
+        storage: Storage,
+        data: &Path,
+        manual_enabled: bool,
+        decompressed_limit: ByteLimit,
+    ) -> Result<Self> {
         let scratch = data.join(".mirror-scratch");
         let state_file = data.join("mirror-last-run");
         let state = Arc::new(Mutex::new(MirrorState {
@@ -85,7 +93,16 @@ impl MirrorService {
         let worker_state = Arc::clone(&state);
         thread::Builder::new()
             .name("ccpkg-mirror".to_owned())
-            .spawn(move || worker(storage, scratch, state_file, worker_state, signals))
+            .spawn(move || {
+                worker(
+                    storage,
+                    scratch,
+                    state_file,
+                    decompressed_limit,
+                    worker_state,
+                    signals,
+                )
+            })
             .map_err(Error::MirrorWorker)?;
         Ok(MirrorService {
             state,
@@ -128,6 +145,7 @@ fn worker(
     storage: Storage,
     scratch: PathBuf,
     state_file: PathBuf,
+    decompressed_limit: ByteLimit,
     state: Arc<Mutex<MirrorState>>,
     signals: mpsc::Receiver<()>,
 ) {
@@ -143,7 +161,14 @@ fn worker(
         };
         // Coalesce any triggers that piled up while waiting into this one run.
         while signals.try_recv().is_ok() {}
-        run_once(&storage, &scratch, &state_file, &state, trigger);
+        run_once(
+            &storage,
+            &scratch,
+            &state_file,
+            decompressed_limit,
+            &state,
+            trigger,
+        );
     }
 }
 
@@ -152,6 +177,7 @@ fn run_once(
     storage: &Storage,
     scratch: &Path,
     state_file: &Path,
+    decompressed_limit: ByteLimit,
     state: &Mutex<MirrorState>,
     trigger: &str,
 ) {
@@ -162,7 +188,7 @@ fn run_once(
     }
     let _span = tracing::info_span!("mirror_refresh", trigger).entered();
     tracing::info!("starting mirror refresh");
-    let result = mirror::mirror(storage, scratch);
+    let result = mirror::mirror(storage, scratch, decompressed_limit);
     let mut state = state.lock().expect("mirror state lock poisoned");
     state.running = false;
     match result {

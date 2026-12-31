@@ -4,6 +4,7 @@
 //! authenticated publishes and yanks.
 
 mod auth;
+mod decompression_args;
 mod defaults;
 mod error;
 mod mirror;
@@ -19,6 +20,8 @@ use anyhow::{Context, Result};
 use ccpm_http::ByteLimit;
 use ccpm_logging::LogFormat;
 use clap::{Parser, Subcommand};
+
+use crate::decompression_args::DecompressionArgs;
 
 /// The ccpkg registry server.
 #[derive(Parser)]
@@ -58,12 +61,16 @@ enum Command {
             default_value_t = defaults::DEFAULT_MAX_PUBLISH_BODY.bytes(),
         )]
         max_publish_bytes: u64,
+        #[command(flatten)]
+        decompression: DecompressionArgs,
     },
     /// Mirror the devkitPro package repository into the registry.
     Mirror {
         /// The registry data directory.
         #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
         data: PathBuf,
+        #[command(flatten)]
+        decompression: DecompressionArgs,
     },
 }
 
@@ -76,18 +83,27 @@ fn main() -> Result<()> {
             data,
             allow_manual_refresh,
             max_publish_bytes,
+            decompression,
         } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
             let tokens = auth::Tokens::load(&data.join("tokens")).context("loading API tokens")?;
-            let mirror =
-                schedule::MirrorService::start(storage.clone(), &data, allow_manual_refresh)?;
+            let mirror = schedule::MirrorService::start(
+                storage.clone(),
+                &data,
+                allow_manual_refresh,
+                decompression.limit(),
+            )?;
             let publish_limit = ByteLimit::new(max_publish_bytes);
             server::serve(&addr, storage, tokens, mirror, publish_limit)?;
             Ok(())
         }
-        Command::Mirror { data } => {
+        Command::Mirror {
+            data,
+            decompression,
+        } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
-            let report = mirror::mirror(&storage, &data.join(".mirror-scratch"))?;
+            let scratch = data.join(".mirror-scratch");
+            let report = mirror::mirror(&storage, &scratch, decompression.limit())?;
             tracing::info!(
                 mirrored = report.mirrored,
                 already_present = report.already_present,

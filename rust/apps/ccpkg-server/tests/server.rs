@@ -2,7 +2,8 @@
 
 mod support;
 
-use support::{Registry, TOKEN, serve_to_exit};
+use support::{Registry, TOKEN, ccpkg, serve_to_exit, serve_until_logged};
+use tempfile::TempDir;
 
 /// A publish envelope carrying a small archive.
 fn envelope(name: &str, version: &str) -> Vec<u8> {
@@ -96,4 +97,45 @@ fn a_mirror_worker_that_cannot_start_ends_the_server_with_an_error() {
     assert!(!succeeded, "{stderr}");
     assert!(!stderr.contains("panicked"), "{stderr}");
     assert!(stderr.contains("starting the mirror worker"), "{stderr}");
+}
+
+#[test]
+fn every_mirroring_command_takes_a_decompressed_limit() {
+    for subcommand in ["serve", "mirror"] {
+        let output = ccpkg(&[subcommand, "--help"], &[]);
+
+        let help = String::from_utf8_lossy(&output.stdout);
+        assert!(help.contains("--max-decompressed-bytes"), "{help}");
+        assert!(help.contains("CCPKG_MAX_DECOMPRESSED_BYTES"), "{help}");
+    }
+}
+
+
+#[test]
+#[ignore = "needs the network"]
+fn the_mirror_command_holds_the_database_to_its_limit() {
+    let data = TempDir::new().unwrap();
+    let data = data.path().to_str().unwrap();
+
+    let output = ccpkg(
+        &["mirror", "--data", data, "--max-decompressed-bytes", "1000"],
+        &[],
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("exceeds the limit of 1000 bytes"),
+        "{stderr}",
+    );
+}
+
+#[test]
+#[ignore = "needs the network"]
+fn the_served_mirror_holds_the_database_to_its_limit() {
+    // The server's log renders the error with its fields.
+    serve_until_logged(
+        &[("CCPKG_MAX_DECOMPRESSED_BYTES", "1000")],
+        "TooLarge { limit: ByteLimit(1000) }",
+    );
 }

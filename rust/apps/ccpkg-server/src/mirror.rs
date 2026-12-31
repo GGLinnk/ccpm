@@ -8,6 +8,7 @@ use std::path::Path;
 
 use ccpm_ccpkg::{IndexDependency, IndexRecord};
 use ccpm_checksum::verify_sha256;
+use ccpm_http::ByteLimit;
 use ccpm_pacman::{InstallPrefix, PacmanClient, Repository};
 
 use crate::error::{Error, Result};
@@ -28,10 +29,17 @@ pub struct MirrorReport {
 }
 
 /// Mirror the devkitPro package repository into the registry storage.
-pub fn mirror(storage: &Storage, scratch: &Path) -> Result<MirrorReport> {
+///
+/// A repository database decompressing to more than `decompressed_limit` is refused.
+pub fn mirror(
+    storage: &Storage,
+    scratch: &Path,
+    decompressed_limit: ByteLimit,
+) -> Result<MirrorReport> {
     let repository = Repository::new(DEVKITPRO_BASE, DEVKITPRO_REPOSITORY)?;
     let prefix = InstallPrefix::new(scratch)?;
     let mut client = PacmanClient::new(vec![repository], prefix);
+    client.set_decompressed_limit(decompressed_limit);
     client.refresh()?;
 
     let packages = client.search("");
