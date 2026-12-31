@@ -20,6 +20,18 @@ const getJson = async <Payload>(path: string): Promise<Payload> => {
 	}
 };
 
+/** Status the registry answers for a package name it cannot hold. */
+const NAME_REFUSED_STATUS = 400;
+
+/**
+ * A package name as one segment of a registry path.
+ * @remarks
+ * The registry reads the segment without decoding it, so `+` and `@`, which its names take, stay as they are.
+ * Every character its names cannot take is still encoded.
+ */
+const nameSegment = (name: string): string =>
+	encodeURIComponent(name).replaceAll('%2B', '+').replaceAll('%40', '@');
+
 /** Time the registry has to answer its health check before it counts as offline. */
 const HEALTH_TIMEOUT_MS = 3000;
 
@@ -51,9 +63,18 @@ export const fetchPackages = async (): Promise<PackageSummary[]> => {
 	return summaries.sort((left, right) => left.name.localeCompare(right.name));
 };
 
-/** Every published record for one package, newest version first. */
+/**
+ * Every published record for one package, newest version first.
+ * @remarks
+ * A name the registry cannot hold has no record.
+ */
 export const fetchPackageRecords = async (name: string): Promise<PackageRecord[]> => {
-	const path = `/api/v1/packages/${encodeURIComponent(name)}`;
-	const records = await getJson<PackageRecord[]>(path);
-	return records.reverse();
+	const path = `/api/v1/packages/${nameSegment(name)}`;
+	try {
+		const records = await getJson<PackageRecord[]>(path);
+		return records.reverse();
+	} catch (failure) {
+		if (failure instanceof RegistryStatusError && failure.status === NAME_REFUSED_STATUS) return [];
+		throw failure;
+	}
 };

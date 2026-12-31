@@ -33,6 +33,17 @@ describe('registry requests', () => {
 		expect(failure).toMatchObject({ path: '/api/v1/packages/a%20b', status: 500 });
 	});
 
+	test('ask for a name as written, which the registry reads without decoding', async () => {
+		const asked = answer(async () => Response.json([]));
+		await fetchPackageRecords('libstdc++@1');
+		expect(asked).toHaveBeenCalledWith('http://registry.test/api/v1/packages/libstdc++@1');
+	});
+
+	test('give no record for a name the registry refuses', async () => {
+		answer(async () => new Response('the package name holds a character', { status: 400 }));
+		expect(await fetchPackageRecords('a b')).toEqual([]);
+	});
+
 	test('report a body that is not JSON, with the cause', async () => {
 		answer(async () => new Response('<not json>'));
 		const failure = await failureOf(fetchPackages());

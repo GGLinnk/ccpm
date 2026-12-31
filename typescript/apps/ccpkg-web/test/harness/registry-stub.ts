@@ -1,4 +1,5 @@
 const LOOPBACK = '127.0.0.1';
+const BAD_REQUEST = 400;
 const UNAVAILABLE = 503;
 const SERVER_ERROR = 500;
 const NOT_FOUND = 404;
@@ -24,6 +25,9 @@ const PACKAGES = [
 	{ name: 'curl', origin: 'archive' },
 	{ name: 'zlib', origin: 'rebuild', source: { git: REBUILT_REPOSITORY } }
 ];
+
+/** The names `ccpkg-server` takes, read from the path without decoding. */
+const REGISTRY_NAME = /^(?![.-])[A-Za-z0-9@._+-]+$/;
 
 const record = (name: string) => ({
 	name,
@@ -53,7 +57,10 @@ export const startRegistryStub = (): RegistryStub => {
 			}
 			// Like `ccpkg-server`, an unpublished package has an empty list of records.
 			const name = /^\/api\/v1\/packages\/([^/]+)$/.exec(pathname)?.[1];
-			if (name !== undefined) return Response.json(isPublished(name) ? [record(name)] : []);
+			if (name !== undefined) {
+				if (!REGISTRY_NAME.test(name)) return new Response('refused name', { status: BAD_REQUEST });
+				return Response.json(isPublished(name) ? [record(name)] : []);
+			}
 			return new Response('not found', { status: NOT_FOUND });
 		}
 	});

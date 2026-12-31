@@ -28,4 +28,14 @@ describe('an unpublished package', () => {
 		},
 		PAGE_LIMIT_MS
 	);
+
+	test(
+		'answers 404 for a name the registry cannot hold',
+		async () => {
+			const { status, html } = await requestPage(app, 'package/no%20such%20package');
+			expect(status).toBe(404);
+			expect(html).toContain(messages.back_to_packages);
+		},
+		PAGE_LIMIT_MS
+	);
 });
