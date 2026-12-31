@@ -49,21 +49,6 @@ pub enum Error {
     /// A mirror run failed while talking to the devkitPro repository.
     #[error("mirroring the devkitPro repository failed")]
     Pacman(#[from] ccpm_pacman::Error),
-
-    /// A mirrored archive did not hash to the checksum the database listed.
-    #[error(
-        "checksum mismatch for {package} {version}: the database lists {expected}, the download hashes to {computed}"
-    )]
-    ChecksumMismatch {
-        /// The package whose archive mismatched.
-        package: String,
-        /// The version whose archive mismatched.
-        version: String,
-        /// The checksum the database advertised.
-        expected: String,
-        /// The checksum the downloaded archive hashed to.
-        computed: String,
-    },
 }
 
 /// Result alias for fallible registry-storage operations.

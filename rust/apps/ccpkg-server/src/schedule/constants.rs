@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+/// The file of the data directory recording the last complete refresh.
+pub(super) const LAST_RUN_FILE: &str = "mirror-last-run";
+
 /// Automatic mirror refresh cadence: once a week.
 pub(super) const AUTO_REFRESH_INTERVAL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 

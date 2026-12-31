@@ -2,18 +2,19 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::panic::{self, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ccpm_http::ByteLimit;
-
 use crate::error::{Error, Result};
-use crate::mirror;
+use crate::mirror::{self, MirrorReport, MirrorSettings};
 use crate::schedule::ManualOutcome;
-use crate::schedule::constants::{AUTO_REFRESH_INTERVAL, MANUAL_REFRESH_COOLDOWN, RETRY_BACKOFF};
+use crate::schedule::constants::{
+    AUTO_REFRESH_INTERVAL, LAST_RUN_FILE, MANUAL_REFRESH_COOLDOWN, RETRY_BACKOFF,
+};
 use crate::schedule::error::LastRunError;
 use crate::storage::Storage;
 
@@ -42,7 +43,7 @@ impl MirrorService {
     /// The worker refreshes a week after the last recorded success (persisted
     /// across restarts in `mirror-last-run`), and immediately on the first run
     /// of a registry that has never mirrored.
-    /// `decompressed_limit` bounds what each refresh decompresses.
+    /// `settings` bounds each refresh.
     ///
     /// # Errors
     ///
@@ -51,10 +52,10 @@ impl MirrorService {
         storage: Storage,
         data: &Path,
         manual_enabled: bool,
-        decompressed_limit: ByteLimit,
+        settings: MirrorSettings,
     ) -> Result<Self> {
-        let scratch = data.join(".mirror-scratch");
-        let state_file = data.join("mirror-last-run");
+        let scratch = data.join(mirror::SCRATCH_DIRECTORY);
+        let state_file = data.join(LAST_RUN_FILE);
         let state = Arc::new(Mutex::new(MirrorState {
             last_completed: read_last_run(&state_file),
             last_attempt: None,
@@ -66,14 +67,8 @@ impl MirrorService {
         thread::Builder::new()
             .name("ccpkg-mirror".to_owned())
             .spawn(move || {
-                worker(
-                    storage,
-                    scratch,
-                    state_file,
-                    decompressed_limit,
-                    worker_state,
-                    signals,
-                )
+                let refresh = || mirror::mirror(&storage, &scratch, settings);
+                worker(refresh, &state_file, &worker_state, &signals)
             })
             .map_err(Error::MirrorWorker)?;
         Ok(MirrorService {
@@ -121,16 +116,14 @@ fn lock_state(state: &Mutex<MirrorState>) -> MutexGuard<'_, MirrorState> {
 
 /// Wait for the weekly deadline or a manual trigger, refresh, and repeat.
 fn worker(
-    storage: Storage,
-    scratch: PathBuf,
-    state_file: PathBuf,
-    decompressed_limit: ByteLimit,
-    state: Arc<Mutex<MirrorState>>,
-    signals: mpsc::Receiver<()>,
+    refresh: impl Fn() -> Result<MirrorReport>,
+    state_file: &Path,
+    state: &Mutex<MirrorState>,
+    signals: &mpsc::Receiver<()>,
 ) {
     loop {
         let wait = {
-            let state = lock_state(&state);
+            let state = lock_state(state);
             next_wait(SystemTime::now(), state.last_completed, state.last_attempt)
         };
         let trigger = match signals.recv_timeout(wait) {
@@ -140,23 +133,16 @@ fn worker(
         };
         // Coalesce any triggers that piled up while waiting into this one run.
         while signals.try_recv().is_ok() {}
-        run_once(
-            &storage,
-            &scratch,
-            &state_file,
-            decompressed_limit,
-            &state,
-            trigger,
-        );
+        run_once(&refresh, state_file, state, trigger);
     }
 }
 
-/// Run one refresh, recording the attempt, and the completion when it succeeds.
+/// Run one refresh, recording the attempt, and the completion when nothing is left to retry.
+///
+/// A refresh that panics is one that failed: the worker serves the next one.
 fn run_once(
-    storage: &Storage,
-    scratch: &Path,
+    refresh: impl FnOnce() -> Result<MirrorReport>,
     state_file: &Path,
-    decompressed_limit: ByteLimit,
     state: &Mutex<MirrorState>,
     trigger: &str,
 ) {
@@ -167,23 +153,30 @@ fn run_once(
     }
     let _span = tracing::info_span!("mirror_refresh", trigger).entered();
     tracing::info!("starting mirror refresh");
-    let result = mirror::mirror(storage, scratch, decompressed_limit);
+    // What a refresh shares with the next is on disk, where every write lands whole.
+    let result = panic::catch_unwind(AssertUnwindSafe(refresh));
     let mut state = lock_state(state);
     state.running = false;
     match result {
-        Ok(report) => {
+        Ok(Ok(report)) => {
+            tracing::info!(
+                mirrored = report.mirrored,
+                already_present = report.already_present,
+                not_mirrored = report.failures.len(),
+                "mirror refreshed",
+            );
+            if report.worth_retrying() {
+                tracing::warn!("packages are missing, the next refresh comes early");
+                return;
+            }
             let now = SystemTime::now();
             state.last_completed = Some(now);
             if let Err(error) = write_last_run(state_file, now) {
                 tracing::warn!(error = %error, "could not persist the mirror timestamp");
             }
-            tracing::info!(
-                mirrored = report.mirrored,
-                already_present = report.already_present,
-                "mirror refreshed",
-            );
         }
-        Err(error) => tracing::error!(error = ?error, "mirror refresh failed"),
+        Ok(Err(error)) => tracing::error!(error = ?error, "mirror refresh failed"),
+        Err(_) => tracing::error!("mirror refresh panicked"),
     }
 }
 
@@ -251,6 +244,7 @@ fn write_last_run(path: &Path, time: SystemTime) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mirror::{PackageError, PackageFailure};
 
     #[test]
     fn a_never_mirrored_registry_refreshes_immediately() {
@@ -285,6 +279,62 @@ mod tests {
         let wait = next_wait(now, None, Some(attempt));
         assert!(wait > Duration::ZERO);
         assert!(wait <= RETRY_BACKOFF);
+    }
+
+    /// A state in which nothing ever ran.
+    fn idle() -> Mutex<MirrorState> {
+        Mutex::new(MirrorState {
+            last_completed: None,
+            last_attempt: None,
+            last_manual: None,
+            running: false,
+        })
+    }
+
+    #[test]
+    fn a_refresh_that_panics_leaves_the_next_one_possible() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let record = temp.path().join(LAST_RUN_FILE);
+        let state = idle();
+
+        run_once(
+            || panic!("a refresh failing where it cannot go on"),
+            &record,
+            &state,
+            "manual",
+        );
+
+        let state = state.lock().unwrap();
+        assert!(!state.running);
+        assert_eq!(state.last_completed, None);
+        assert!(!record.exists());
+    }
+
+    #[test]
+    fn a_refresh_is_complete_only_when_nothing_is_left_to_retry() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let record = temp.path().join(LAST_RUN_FILE);
+        let missing = |cause| MirrorReport {
+            failures: vec![PackageFailure {
+                package: "a".to_owned(),
+                version: "1".to_owned(),
+                cause,
+            }],
+            ..MirrorReport::default()
+        };
+        let transient = PackageError::Download(ccpm_pacman::Error::NoRepositoriesConfigured);
+        let lasting = PackageError::NameTaken {
+            existing: "A".to_owned(),
+        };
+
+        let state = idle();
+        run_once(|| Ok(missing(transient)), &record, &state, "manual");
+        assert!(!record.exists());
+        assert!(!state.lock().unwrap().running);
+
+        run_once(|| Ok(missing(lasting)), &record, &state, "manual");
+        assert!(record.exists());
+        assert!(state.lock().unwrap().last_completed.is_some());
     }
 
     #[test]

@@ -5,7 +5,6 @@
 
 mod auth;
 mod constants;
-mod decompression_args;
 mod defaults;
 mod error;
 mod mirror;
@@ -17,12 +16,12 @@ mod validate;
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use ccpm_http::ByteLimit;
 use ccpm_logging::LogFormat;
 use clap::{Parser, Subcommand};
 
-use crate::decompression_args::DecompressionArgs;
+use crate::mirror::MirrorArgs;
 
 /// The ccpkg registry server.
 #[derive(Parser)]
@@ -63,7 +62,7 @@ enum Command {
         )]
         max_publish_bytes: u64,
         #[command(flatten)]
-        decompression: DecompressionArgs,
+        mirror: MirrorArgs,
     },
     /// Mirror the devkitPro package repository into the registry.
     Mirror {
@@ -71,7 +70,7 @@ enum Command {
         #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
         data: PathBuf,
         #[command(flatten)]
-        decompression: DecompressionArgs,
+        mirror: MirrorArgs,
     },
 }
 
@@ -84,7 +83,7 @@ fn main() -> Result<()> {
             data,
             allow_manual_refresh,
             max_publish_bytes,
-            decompression,
+            mirror,
         } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
             let tokens = auth::Tokens::load(&data.join("tokens")).context("loading API tokens")?;
@@ -92,24 +91,30 @@ fn main() -> Result<()> {
                 storage.clone(),
                 &data,
                 allow_manual_refresh,
-                decompression.limit(),
+                mirror.settings(),
             )?;
             let publish_limit = ByteLimit::new(max_publish_bytes);
             server::serve(&addr, storage, tokens, mirror, publish_limit)?;
             Ok(())
         }
-        Command::Mirror {
-            data,
-            decompression,
-        } => {
+        Command::Mirror { data, mirror } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
-            let scratch = data.join(".mirror-scratch");
-            let report = mirror::mirror(&storage, &scratch, decompression.limit())?;
+            let scratch = data.join(mirror::SCRATCH_DIRECTORY);
+            let report = mirror::mirror(&storage, &scratch, mirror.settings())?;
             tracing::info!(
                 mirrored = report.mirrored,
                 already_present = report.already_present,
+                not_mirrored = report.failures.len(),
                 "mirror complete",
             );
+            if !report.failures.is_empty() {
+                let names: Vec<String> = report
+                    .failures
+                    .iter()
+                    .map(|failure| format!("{} {}", failure.package, failure.version))
+                    .collect();
+                bail!("not mirrored: {}", names.join(", "));
+            }
             Ok(())
         }
     }
