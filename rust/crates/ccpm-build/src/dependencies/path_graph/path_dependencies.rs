@@ -1,28 +1,17 @@
-//! The path dependencies reached from a consumer.
+//! The walk over the path dependencies of a consumer.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ccpm_core::Target;
-use ccpm_manifest::{Dependency, Library, Manifest, Package};
+use ccpm_manifest::{Dependency, Manifest};
 use ccpm_workspace::MANIFEST_FILE_NAME;
 
+use crate::dependencies::path_graph::PathPackage;
 use crate::error::{Error, Result};
 
-/// A package reached from the consumer through path dependencies.
-pub(super) struct PathPackage {
-    /// The package's `[package]` table.
-    pub package: Package,
-    /// The directory holding the package's manifest.
-    pub directory: PathBuf,
-    /// The package's `[lib]` table, absent when it has nothing to build.
-    pub library: Option<Library>,
-    /// Indices of the packages its own manifest depends on by path.
-    dependencies: Vec<usize>,
-}
-
 /// The path dependencies of a consumer, transitively.
-pub(super) struct PathDependencies {
+pub(in crate::dependencies) struct PathDependencies {
     /// Each package once, in the order the walk first reaches it.
     pub packages: Vec<PathPackage>,
     /// Indices into `packages`, each before the indices of the packages it depends on.
@@ -31,7 +20,11 @@ pub(super) struct PathDependencies {
 
 impl PathDependencies {
     /// Every path dependency of `manifest`, transitively, each package name once.
-    pub(super) fn walk(manifest: &Manifest, manifest_dir: &Path, target: &Target) -> Result<Self> {
+    pub(in crate::dependencies) fn walk(
+        manifest: &Manifest,
+        manifest_dir: &Path,
+        target: &Target,
+    ) -> Result<Self> {
         let mut walk = PathWalk {
             target,
             visited: BTreeMap::new(),
@@ -48,14 +41,14 @@ impl PathDependencies {
     }
 
     /// The include directories every library exports, in walk order.
-    pub(super) fn include_dirs(&self) -> Vec<PathBuf> {
+    pub(in crate::dependencies) fn include_dirs(&self) -> Vec<PathBuf> {
         self.exports_of(0..self.packages.len())
     }
 
     /// The include directories every library exports, ordered for compiling one package.
     ///
     /// The package's own come first, then those of its dependencies, then the others.
-    pub(super) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
+    pub(in crate::dependencies) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
         let others =
             (0..self.packages.len()).filter(|other| *other != index && !reached.contains(other));

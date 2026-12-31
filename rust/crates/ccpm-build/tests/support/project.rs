@@ -1,0 +1,142 @@
+//! An application project tree driven through `ccpm_build::build`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ccpm_backend::BackendSet;
+use ccpm_build::{BuildReport, BuildRequest, Error, build};
+use ccpm_core::Profile;
+use ccpm_workspace::LoadedPackage;
+use tempfile::TempDir;
+
+use super::Stage;
+use super::mock_build::MockBuild;
+use super::mock_debug::MockDebug;
+use super::mock_package::MockPackage;
+use super::mock_packaging::MockPackaging;
+use super::mock_toolchain::MockToolchain;
+
+/// An application project tree in a temporary directory.
+pub struct Project {
+    root: TempDir,
+    link_fails: Arc<AtomicBool>,
+    interrupted: Arc<Mutex<Option<Stage>>>,
+}
+
+impl Project {
+    /// An empty project tree.
+    pub fn new() -> Self {
+        Project {
+            root: TempDir::new().unwrap(),
+            link_fails: Arc::default(),
+            interrupted: Arc::default(),
+        }
+    }
+
+    /// The absolute form of a path relative to the application directory.
+    pub fn path(&self, relative: &str) -> PathBuf {
+        self.root.path().join(relative)
+    }
+
+    /// Write a file, creating its parent directories.
+    pub fn write(&self, relative: &str, text: &str) {
+        let path = self.path(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// Write the application manifest with the given `[dependencies]` lines, and one C++ source.
+    pub fn application(&self, dependencies: &str) {
+        self.write(
+            "ccpm.toml",
+            &format!(
+                "[package]\nname = \"demoapp\"\nversion = \"1.0.0\"\nlanguage = \"cpp\"\n\
+                 kind = \"app\"\n\n[package.build]\nsources = [\"source\"]\n\n\
+                 [dependencies]\n{dependencies}"
+            ),
+        );
+        self.write("source/main.cpp", "int main() {}");
+    }
+
+    /// Write a library manifest in `directory`, named after it.
+    ///
+    /// `tables` is appended after the `[lib]` table's `sources` and `includes`.
+    pub fn library(&self, directory: &str, tables: &str) {
+        self.write(
+            &format!("{directory}/ccpm.toml"),
+            &format!(
+                "[package]\nname = \"{directory}\"\nversion = \"0.1.0\"\nlanguage = \"c\"\n\
+                 kind = \"lib\"\n\n[lib]\nsources = [\"source\"]\nincludes = [\"include\"]\n\
+                 {tables}"
+            ),
+        );
+        self.write(&format!("{directory}/source/{directory}.c"), "");
+    }
+
+    /// Make every following link fail, or succeed again.
+    pub fn set_link_fails(&self, fails: bool) {
+        self.link_fails.store(fails, Ordering::SeqCst);
+    }
+
+    /// Interrupt every following run of one tool step, or none.
+    pub fn interrupt(&self, stage: Option<Stage>) {
+        *self.interrupted.lock().unwrap() = stage;
+    }
+
+    /// Replace `old` by `new` in a file of the project.
+    pub fn replace(&self, relative: &str, old: &str, new: &str) {
+        let text = fs::read_to_string(self.path(relative)).unwrap();
+        assert!(text.contains(old), "{relative} holds no {old:?}: {text}");
+        self.write(relative, &text.replace(old, new));
+    }
+
+    /// Build the application with the dev profile.
+    pub fn build(&self) -> Result<BuildReport, Error> {
+        let package = LoadedPackage::discover(self.root.path()).unwrap();
+        let backends = BackendSet::new(
+            Box::new(MockPackage),
+            Box::new(MockBuild {
+                link_fails: Arc::clone(&self.link_fails),
+                interrupted: Arc::clone(&self.interrupted),
+            }),
+            Box::new(MockPackaging),
+            Box::new(MockDebug),
+        );
+        build(&BuildRequest {
+            package: &package,
+            profile: Profile::Dev,
+            toolchain: &MockToolchain,
+            backends: &backends,
+        })
+    }
+
+    /// The path of an output of the dev build.
+    pub fn output(&self, relative: &str) -> PathBuf {
+        self.path("target/switch/dev").join(relative)
+    }
+
+    /// The lines of an output of the dev build.
+    pub fn output_lines(&self, relative: &str) -> Vec<String> {
+        fs::read_to_string(self.output(relative))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The file names of the archives the last link received, in link order.
+    pub fn linked_archives(&self) -> Vec<String> {
+        self.output_lines("demoapp.elf")
+            .iter()
+            .filter_map(|line| line.strip_prefix("archive:"))
+            .map(|archive| file_name(Path::new(archive)))
+            .collect()
+    }
+}
+
+/// The file name of a path.
+pub fn file_name(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}

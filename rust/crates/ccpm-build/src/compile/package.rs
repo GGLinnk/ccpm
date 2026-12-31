@@ -6,38 +6,15 @@ use std::path::{Path, PathBuf};
 
 use ccpm_backend::{BuildBackend, CompileLanguage, CompileUnit};
 use ccpm_manifest::BuildConfig;
-use ccpm_toolchain::Toolchain;
 use rayon::prelude::*;
 
+use crate::compile::CompileSettings;
+use crate::compile::compiled::Compiled;
 use crate::compile::flags;
 use crate::compile::sources::SourceFile;
 use crate::error::{Error, Result};
 use crate::fingerprint;
 use crate::layout::{create_dir, object_path};
-
-/// The compile inputs every package of one build shares.
-pub(crate) struct CompileSettings<'a> {
-    /// Toolchain and profile flags applied to every unit (arch, `-O`, `-g`, `-flto`).
-    pub base_flags: &'a [String],
-    /// Defines announcing the target and backend (`CCPM_TARGET_*`, `CCPM_BACKEND_*`).
-    pub target_backend_defines: &'a [String],
-    /// The toolchain, for its target defines.
-    pub toolchain: &'a dyn Toolchain,
-    /// The backend executing the compile.
-    pub build_backend: &'a dyn BuildBackend,
-}
-
-/// The outcome of compiling a package's sources.
-pub(crate) struct Compiled {
-    /// Every object file, compiled by this run or already current.
-    pub objects: Vec<PathBuf>,
-    /// How many units this run compiled.
-    pub compiled: usize,
-    /// How many units were already up to date.
-    pub up_to_date: usize,
-    /// One failure for each unit that did not compile, which leaves its object unusable.
-    pub failures: Vec<Error>,
-}
 
 /// Compile a package's sources into objects under `object_dir`.
 ///

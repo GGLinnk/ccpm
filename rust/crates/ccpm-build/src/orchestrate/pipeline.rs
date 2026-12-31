@@ -4,43 +4,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ccpm_backend::{
-    AppMetadata, BackendSet, BuildBackend, CompileLanguage, LinkSpec, PackageRequest,
-};
+use ccpm_backend::{AppMetadata, BuildBackend, CompileLanguage, LinkSpec, PackageRequest};
 use ccpm_core::Profile;
 use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind};
-use ccpm_toolchain::Toolchain;
-use ccpm_workspace::LoadedPackage;
 
 use crate::compile::{flags, sources};
 use crate::error::{Error, Result, reject_failed_units};
 use crate::layout::{BuildLayout, create_dir};
+use crate::orchestrate::{BuildReport, BuildRequest};
 use crate::{compile, dependencies, fingerprint};
-
-/// The inputs to a build.
-pub struct BuildRequest<'a> {
-    /// The application package to build.
-    pub package: &'a LoadedPackage,
-    /// The profile to build.
-    pub profile: Profile,
-    /// The build toolchain.
-    pub toolchain: &'a dyn Toolchain,
-    /// The backends executing each capability.
-    pub backends: &'a BackendSet,
-}
-
-/// The outcome of a successful build.
-#[derive(Debug, Clone)]
-pub struct BuildReport {
-    /// The produced artifact.
-    pub artifact: PathBuf,
-    /// The linked ELF.
-    pub elf: PathBuf,
-    /// The number of translation units compiled this run.
-    pub compiled: usize,
-    /// The number of translation units already up to date.
-    pub up_to_date: usize,
-}
 
 /// Build an application package end to end, producing its packaged artifact.
 pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
