@@ -2,14 +2,15 @@
 
 use anyhow::{Context, Result};
 use ccpm_core::Profile;
+use ccpm_logging::LogSettings;
 
 use crate::cli::BuildArgs;
 use crate::context::{self, ProjectEnv};
 
 /// Build the application in the current project.
-pub fn run(args: &BuildArgs) -> Result<()> {
+pub fn run(args: &BuildArgs, log: &LogSettings) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd, args.target.as_deref(), args.backend.as_deref())?;
+    let env = ProjectEnv::load(&cwd, args.target.as_deref(), args.backend.as_deref(), log)?;
 
     let profile = if args.release {
         Profile::Release

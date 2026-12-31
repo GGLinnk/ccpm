@@ -310,6 +310,33 @@ fn tree_reports_why_a_plugin_could_not_describe_its_toolchain() {
     assert!(!printed.contains("is not installed"), "{printed}");
 }
 
+#[test]
+fn the_log_settings_of_ccpm_reach_the_plugin() {
+    let home = Home::new();
+    home.install_fake_plugin();
+    let missing = [("FAKE_PLUGIN_TOOLCHAIN", "missing")];
+    let arguments = [
+        "--log-level",
+        "ccpm_build=debug",
+        "--log-format",
+        "json",
+        "toolchain",
+        "--backend",
+        "fake",
+        "status",
+    ];
+
+    let output = home.run(&arguments, &missing, "");
+
+    let printed = printed(&output);
+    assert!(
+        printed.contains(
+            "fake plugin log settings: {\"filter\": \"ccpm_build=debug\", \"format\": \"json\"}"
+        ),
+        "{printed}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn login_stores_a_token_only_its_owner_reads() {

@@ -8,8 +8,11 @@
 mod constants;
 mod error;
 mod log_format;
+mod log_settings;
 mod subscriber;
 
+pub use constants::DEFAULT_LOG_FILTER;
 pub use error::LoggingError;
 pub use log_format::LogFormat;
+pub use log_settings::LogSettings;
 pub use subscriber::{init, init_with_writer};

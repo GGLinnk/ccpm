@@ -301,6 +301,7 @@ name = "ccpm-logging"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "serde",
  "thiserror",
  "tracing",
  "tracing-subscriber",
@@ -341,6 +342,7 @@ version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
+ "ccpm-logging",
  "ccpm-plugin-protocol",
  "ccpm-toolchain",
  "home",
@@ -357,6 +359,7 @@ version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
+ "ccpm-logging",
  "ccpm-toolchain",
  "serde",
  "serde_json",

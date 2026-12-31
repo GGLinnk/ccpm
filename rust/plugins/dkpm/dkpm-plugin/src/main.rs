@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use ccpm_http::{ByteLimit, DEFAULT_DECOMPRESSED_LIMIT};
-use ccpm_logging::LogFormat;
+use ccpm_logging::{LogFormat, LogSettings};
 use clap::Parser;
 
 use crate::environment::Environment;
@@ -28,17 +28,36 @@ struct Cli {
     )]
     max_decompressed_bytes: u64,
     /// The log filter: a level such as `info`, or a target directive such as `ccpm_pacman=debug`.
-    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG", default_value = "info")]
-    log_level: String,
-    /// How log records are rendered on standard error.
-    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG_FORMAT", default_value = "human")]
-    log_format: LogFormat,
+    /// Defaults to the filter of ccpm.
+    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG")]
+    log_level: Option<String>,
+    /// How log records are rendered on standard error; defaults to the format of ccpm.
+    #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG_FORMAT")]
+    log_format: Option<LogFormat>,
+}
+
+impl Cli {
+    /// The log settings of the plugin's own options, and those of the host where it has none.
+    fn log_settings(&self, host: Option<LogSettings>) -> LogSettings {
+        let host = host.unwrap_or_default();
+        LogSettings {
+            filter: self.log_level.clone().unwrap_or(host.filter),
+            format: self.log_format.unwrap_or(host.format),
+        }
+    }
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let mut input = io::stdin().lock();
+    // The handshake carries the log settings of the host, so it is read before the log stream exists.
+    let hello = match serve::read_hello(&mut input) {
+        Ok(hello) => hello,
+        Err(error) => return fail(&format!("{error:#}")),
+    };
+    let log = cli.log_settings(hello.log);
     // Standard output carries the protocol: the subscriber writes to standard error only.
-    if let Err(error) = ccpm_logging::init(&cli.log_level, cli.log_format) {
+    if let Err(error) = ccpm_logging::init(&log.filter, log.format) {
         return fail(&format!("{:#}", anyhow::Error::new(error)));
     }
     tracing::debug!(
@@ -50,7 +69,7 @@ fn main() -> ExitCode {
         Err(error) => return fail(&format!("{error:#}")),
     };
     environment.set_decompressed_limit(ByteLimit::new(cli.max_decompressed_bytes));
-    match serve::serve(io::stdin().lock(), io::stdout().lock(), &environment) {
+    match serve::serve(input, io::stdout().lock(), &environment) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&format!("{error:#}")),
     }

@@ -3,18 +3,29 @@
 //! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain.
 //! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::io;
 
 use ccpm_plugin_protocol::{
-    Error, Hello, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message,
-    write_message,
+    Error, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message, write_message,
 };
+
+/// What the fake plugin reads of the host's opening message.
+#[derive(serde::Deserialize)]
+struct Greeting {
+    #[serde(default)]
+    log: Option<BTreeMap<String, String>>,
+}
 
 fn main() -> Result<(), Error> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let _hello: Hello = read_message(&mut input)?;
+    let greeting: Greeting = read_message(&mut input)?;
+    match greeting.log {
+        Some(log) => eprintln!("fake plugin log settings: {log:?}"),
+        None => eprintln!("fake plugin log settings: none"),
+    }
     write_message(
         &mut output,
         &Ready {

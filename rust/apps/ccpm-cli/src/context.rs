@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use ccpm_backend::{BackendSet, Error as BackendError};
 use ccpm_build::{BuildReport, BuildRequest, Error as BuildError};
 use ccpm_core::{BackendKind, Profile, Target};
+use ccpm_logging::LogSettings;
 use ccpm_plugin::{PluginStore, ProcessBackend};
 use ccpm_toolchain::ToolchainDescription;
 use ccpm_workspace::LoadedPackage;
@@ -24,16 +25,18 @@ impl ProjectEnv {
     ///
     /// `target_override` and `backend_override` come from `--target` and
     /// `--backend`; each falls back to the manifest's `[targets]` declaration.
+    /// The plugin takes `log`, the log settings of this process.
     pub fn load(
         start: &Path,
         target_override: Option<&str>,
         backend_override: Option<&str>,
+        log: &LogSettings,
     ) -> Result<Self> {
         let package = LoadedPackage::discover(start)
             .context("no ccpm project found in the current directory or any parent")?;
         let target = select_target(&package, target_override)?;
         let backend = select_backend(&package, &target, backend_override)?;
-        let plugin = resolve_plugin(&backend)?;
+        let plugin = resolve_plugin(&backend, log)?;
         Ok(ProjectEnv { package, plugin })
     }
 }
@@ -94,9 +97,9 @@ pub fn resolve_backend(flag: Option<&str>, start: &Path) -> Result<BackendKind> 
 }
 
 /// Start the plugin named by `backend`, found beside `ccpm` or in the store.
-pub fn resolve_plugin(backend: &BackendKind) -> Result<ProcessBackend> {
+pub fn resolve_plugin(backend: &BackendKind, log: &LogSettings) -> Result<ProcessBackend> {
     let executable = plugin_executable(backend.as_str())?;
-    ProcessBackend::spawn(&executable, backend.clone())
+    ProcessBackend::spawn(&executable, backend.clone(), log.clone())
         .with_context(|| format!("starting the {backend} plugin {}", executable.display()))
 }
 

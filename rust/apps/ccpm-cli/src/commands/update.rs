@@ -1,13 +1,14 @@
 //! The `update` subcommand.
 
 use anyhow::{Context, Result};
+use ccpm_logging::LogSettings;
 
 use crate::context::{self, ProjectEnv};
 
 /// Re-resolve the dependency graph and rewrite `ccpm.lock`.
-pub fn run() -> Result<()> {
+pub fn run(log: &LogSettings) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd, None, None)?;
+    let env = ProjectEnv::load(&cwd, None, None, log)?;
     let target = context::require_toolchain(&env.plugin)?.target;
 
     let lockfile = ccpm_resolver::resolve(

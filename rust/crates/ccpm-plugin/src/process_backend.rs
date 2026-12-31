@@ -9,6 +9,7 @@ use ccpm_backend::{
     PackagingBackend,
 };
 use ccpm_core::BackendKind;
+use ccpm_logging::LogSettings;
 use ccpm_plugin_protocol::{RemoteError, Reply, Request};
 use ccpm_toolchain::ToolchainDescription;
 
@@ -49,7 +50,9 @@ impl Drop for Inner {
 
 impl ProcessBackend {
     /// Spawn a plugin executable and complete the handshake.
-    pub fn spawn(executable: &Path, backend: BackendKind) -> Result<Self> {
+    ///
+    /// The plugin is told `log`, the log settings of this process.
+    pub fn spawn(executable: &Path, backend: BackendKind, log: LogSettings) -> Result<Self> {
         let mut child = Command::new(executable)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -67,7 +70,7 @@ impl ProcessBackend {
             .take()
             .expect("the child was spawned with piped stdout");
         let connection = PluginConnection::new(Box::new(stdin), Box::new(stdout));
-        Self::connect(connection, backend, Some(child))
+        Self::connect(connection, backend, log, Some(child))
     }
 
     /// Complete the handshake over a connection and cache the toolchain.
@@ -76,9 +79,10 @@ impl ProcessBackend {
     pub(crate) fn connect(
         mut connection: PluginConnection,
         backend: BackendKind,
+        log: LogSettings,
         process: Option<Child>,
     ) -> Result<Self> {
-        connection.handshake()?;
+        connection.handshake(log)?;
         let answer = connection
             .exchange(&Request::ToolchainInfo)
             .map_err(|source| Error::ToolchainQuery { source })?;
@@ -298,6 +302,12 @@ mod tests {
         }
     }
 
+    /// Connect a `ProcessBackend` over a connection to a fake plugin.
+    fn connect(connection: PluginConnection) -> Result<ProcessBackend> {
+        let backend = BackendKind::new("fake").unwrap();
+        ProcessBackend::connect(connection, backend, LogSettings::default(), None)
+    }
+
     /// Connect a `ProcessBackend` to a fake plugin thread driven by `handler`.
     fn connect_fake(handler: impl Fn(Request) -> Response + Send + 'static) -> ProcessBackend {
         connect_with_toolchain(Ok(Reply::Toolchain(sample_toolchain())), handler)
@@ -325,7 +335,7 @@ mod tests {
             }
         });
         let connection = PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
-        ProcessBackend::connect(connection, BackendKind::new("fake").unwrap(), None).unwrap()
+        connect(connection).unwrap()
     }
 
     #[test]
@@ -395,8 +405,7 @@ mod tests {
         });
         let connection = PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
 
-        let connected =
-            ProcessBackend::connect(connection, BackendKind::new("fake").unwrap(), None);
+        let connected = connect(connection);
 
         assert!(connected.is_err());
     }

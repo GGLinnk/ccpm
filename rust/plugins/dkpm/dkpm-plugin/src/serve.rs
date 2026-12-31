@@ -12,7 +12,12 @@ use ccpm_plugin_protocol::{
 use crate::dispatch::dispatch;
 use crate::environment::Environment;
 
-/// Serve plugin requests over `reader`/`writer` until the host disconnects.
+/// Read the host's handshake, which carries the settings of the session.
+pub(crate) fn read_hello<R: Read>(reader: &mut R) -> Result<Hello> {
+    read_message(reader).context("reading the host handshake")
+}
+
+/// Answer the handshake, then serve requests over `reader`/`writer` until the host disconnects.
 ///
 /// A request that cannot be read is answered with an error, and the next one served.
 ///
@@ -24,7 +29,6 @@ pub(crate) fn serve<R: Read, W: Write>(
     mut writer: W,
     environment: &Environment,
 ) -> Result<()> {
-    let _hello: Hello = read_message(&mut reader).context("reading the host handshake")?;
     write_message(&mut writer, &ready()).context("writing the plugin handshake")?;
 
     let capabilities = environment.capabilities();

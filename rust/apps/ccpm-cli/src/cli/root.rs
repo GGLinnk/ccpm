@@ -1,6 +1,6 @@
 //! The root of the command line.
 
-use ccpm_logging::LogFormat;
+use ccpm_logging::{DEFAULT_LOG_FILTER, LogFormat};
 use clap::Parser;
 
 use crate::cli::Command;
@@ -13,7 +13,7 @@ pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
     /// The log filter: a level such as `info`, or a target directive such as `ccpm_build=debug`.
-    #[arg(long, env = "CCPM_LOG", default_value = "info", global = true)]
+    #[arg(long, env = "CCPM_LOG", default_value = DEFAULT_LOG_FILTER, global = true)]
     pub log_level: String,
     /// How log records are rendered on standard error.
     #[arg(long, env = "CCPM_LOG_FORMAT", default_value = "human", global = true)]

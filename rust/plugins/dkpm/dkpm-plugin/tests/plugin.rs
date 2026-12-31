@@ -31,6 +31,14 @@ fn run(arguments: &[&str], environment: &[(&str, &str)], input: &[u8]) -> Output
     child.wait_with_output().unwrap()
 }
 
+/// A handshake of a host that asks for these log settings.
+fn session_logging(filter: &str, format: &str) -> Vec<u8> {
+    let hello = format!(
+        r#"{{"protocol_version":{PROTOCOL_VERSION},"log":{{"filter":"{filter}","format":"{format}"}}}}"#
+    );
+    frame(hello.len() as u32, hello.as_bytes())
+}
+
 /// The host's handshake followed by `frames`.
 fn session(frames: &[u8]) -> Vec<u8> {
     let mut input = Vec::new();
@@ -38,6 +46,7 @@ fn session(frames: &[u8]) -> Vec<u8> {
         &mut input,
         &Hello {
             protocol_version: PROTOCOL_VERSION,
+            log: None,
         },
     )
     .unwrap();
@@ -122,6 +131,46 @@ fn takes_its_log_filter_from_its_own_option_and_variable() {
     for output in [by_option, by_variable] {
         assert!(output.status.success(), "{output:?}");
         assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}
+
+#[test]
+fn takes_the_log_filter_of_the_host() {
+    let output = run(&[], &[], &session_logging("off", "human"));
+
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn takes_the_log_format_of_the_host() {
+    let output = run(&[], &[], &session_logging("info", "json"));
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("TLS provider"), "{stderr}");
+    assert!(stderr.lines().all(|line| line.starts_with('{')), "{stderr}");
+}
+
+#[test]
+fn its_own_log_settings_win_over_those_of_the_host() {
+    let by_option = run(
+        &["--log-level", "info", "--log-format", "human"],
+        &[],
+        &session_logging("off", "json"),
+    );
+    let by_variable = run(
+        &[],
+        &[
+            ("CCPM_PLUGIN_DKPM_LOG", "info"),
+            ("CCPM_PLUGIN_DKPM_LOG_FORMAT", "human"),
+        ],
+        &session_logging("off", "json"),
+    );
+
+    for output in [by_option, by_variable] {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("TLS provider"), "{stderr}");
+        assert!(!stderr.starts_with('{'), "{stderr}");
     }
 }
 

@@ -3,14 +3,15 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+use ccpm_logging::LogSettings;
 use ccpm_manifest::{LockedPackage, LockedSource};
 
 use crate::context::{self, ProjectEnv};
 
 /// Print the resolved dependency tree of the current project.
-pub fn run() -> Result<()> {
+pub fn run(log: &LogSettings) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd, None, None)?;
+    let env = ProjectEnv::load(&cwd, None, None, log)?;
     let manifest = env.package.manifest();
 
     let target = context::require_toolchain(&env.plugin)?.target;

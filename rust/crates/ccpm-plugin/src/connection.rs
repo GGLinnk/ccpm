@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 
 use ccpm_backend::Error as BackendError;
+use ccpm_logging::LogSettings;
 use ccpm_plugin_protocol::{
     Hello, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response, read_message,
     read_ready, write_message,
@@ -25,11 +26,14 @@ impl PluginConnection {
     }
 
     /// Exchange the opening handshake and return the plugin's `Ready` reply.
-    pub(crate) fn handshake(&mut self) -> ccpm_plugin_protocol::Result<Ready> {
+    ///
+    /// The plugin is told the log settings of this process.
+    pub(crate) fn handshake(&mut self, log: LogSettings) -> ccpm_plugin_protocol::Result<Ready> {
         write_message(
             &mut self.writer,
             &Hello {
                 protocol_version: PROTOCOL_VERSION,
+                log: Some(log),
             },
         )?;
         read_ready(&mut self.reader)
@@ -129,7 +133,7 @@ mod tests {
         let mut connection =
             PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
 
-        let error = connection.handshake().unwrap_err();
+        let error = connection.handshake(LogSettings::default()).unwrap_err();
 
         assert!(
             matches!(

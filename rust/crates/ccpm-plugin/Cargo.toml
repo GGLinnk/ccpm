@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 ccpm-backend.workspace = true
 ccpm-core.workspace = true
+ccpm-logging.workspace = true
 ccpm-plugin-protocol.workspace = true
 ccpm-toolchain.workspace = true
 home.workspace = true
