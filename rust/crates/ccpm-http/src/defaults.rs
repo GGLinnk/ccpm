@@ -7,6 +7,15 @@ use crate::byte_limit::ByteLimit;
 /// devkitPro's mirrors reject browser-like agents.
 pub(crate) const USER_AGENT: &str = concat!("ccpm/", env!("CARGO_PKG_VERSION"));
 
+/// Longest connection setup, in seconds, unless configured otherwise.
+pub const CONNECT_TIME_LIMIT_SECONDS: u64 = 30;
+
+/// Longest silence of a server, in seconds, unless configured otherwise.
+pub const IDLE_TIME_LIMIT_SECONDS: u64 = 60;
+
+/// Largest part of the answer of a refusal that is shown.
+pub(crate) const REFUSAL_REASON_LIMIT: ByteLimit = ByteLimit::new(1024);
+
 /// The HTTP status of a missing resource.
 pub(crate) const STATUS_NOT_FOUND: u16 = 404;
 

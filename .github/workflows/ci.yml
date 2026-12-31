@@ -78,14 +78,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install QEMU user emulation
         run: sudo apt-get update && sudo apt-get install --yes qemu-user
-      - name: Handshake through the fallback
+      - name: Request through the fallback
         shell: bash
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: qemu-x86_64 -cpu ${{ matrix.cpu }}
         # The count is checked because a filter that matches no test still succeeds.
         run: |
-          cargo test -p ccpm-http --locked --target x86_64-unknown-linux-gnu --test handshake \
-            -- --ignored --exact "${{ matrix.test }}" | tee emulated.log
+          cargo test -p ccpm-http --locked --target x86_64-unknown-linux-gnu --lib \
+            -- --ignored --exact "client::tests::${{ matrix.test }}" | tee emulated.log
           grep -q "test result: ok. 1 passed" emulated.log
 
   web:

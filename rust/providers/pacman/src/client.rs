@@ -32,7 +32,7 @@ impl PacmanClient {
         PacmanClient {
             repositories,
             prefix,
-            http: HttpClient::new(),
+            http: HttpClient::default(),
             index: SyncDb::default(),
             decompressed_limit: DEFAULT_DECOMPRESSED_LIMIT,
         }

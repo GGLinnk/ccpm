@@ -15,13 +15,38 @@ pub enum HttpError {
         insecure: String,
     },
 
-    /// The server answered with an error status.
-    #[error("{url} answered HTTP status {status}")]
+    /// The server answered with a status that is no success.
+    #[error("{url} answered HTTP status {status}{}", after_colon(.reason.as_deref()))]
     Status {
         /// The requested URL.
         url: String,
         /// The status of the answer.
         status: u16,
+        /// What the server wrote about the refusal of a write.
+        reason: Option<String>,
+    },
+
+    /// The server redirected a write, which is not followed.
+    #[error(
+        "{url} answered HTTP status {status}, a redirect to {location:?} that no write follows"
+    )]
+    Redirected {
+        /// The requested URL.
+        url: String,
+        /// The status of the answer.
+        status: u16,
+        /// The address the server redirected to.
+        location: String,
+    },
+
+    /// The server was not reached, or stayed silent, past a time limit.
+    #[error("{url} stayed silent past a time limit")]
+    TimedOut {
+        /// The requested URL.
+        url: String,
+        /// The limit that was passed.
+        #[source]
+        source: Box<ureq::Error>,
     },
 
     /// The response body is larger than the request allows.
@@ -50,7 +75,15 @@ impl HttpError {
         let url = url.to_owned();
         match error {
             ureq::Error::RequireHttpsOnly(insecure) => HttpError::InsecureUrl { url, insecure },
-            ureq::Error::StatusCode(status) => HttpError::Status { url, status },
+            ureq::Error::StatusCode(status) => HttpError::Status {
+                url,
+                status,
+                reason: None,
+            },
+            source @ ureq::Error::Timeout(_) => HttpError::TimedOut {
+                url,
+                source: Box::new(source),
+            },
             ureq::Error::BodyExceedsLimit(limit) => HttpError::BodyTooLarge {
                 url,
                 limit: ByteLimit::new(limit),
@@ -61,4 +94,9 @@ impl HttpError {
             },
         }
     }
+}
+
+/// `reason` as the end of a sentence, when there is one.
+fn after_colon(reason: Option<&str>) -> String {
+    reason.map_or_else(String::new, |reason| format!(": {reason}"))
 }

@@ -1,8 +1,6 @@
 //! What each provider accepts and refuses from a server.
 //!
 //! The fallback is driven on every machine, graviola on those that select it.
-//! The ignored tests need a CPU below graviola's floor, emulated by the `cpu-floor` CI job.
-//! On such a CPU, choosing graviola ends the process with an illegal instruction.
 
 mod support;
 
@@ -10,8 +8,6 @@ use rustls::crypto::{ActiveKeyExchange, CryptoProvider, SharedSecret, SupportedK
 use rustls::version::{TLS12, TLS13};
 use rustls::{CertificateError, Error, NamedGroup, PeerMisbehaved, SupportedProtocolVersion};
 
-#[cfg(target_arch = "x86_64")]
-use ccpm_http::CpuFeature;
 use ccpm_http::{FallbackReason, TlsSelection};
 use support::{ECDSA_P256, RSA_1024, RSA_2048, RSA_4096, UNDER_WEAK_ROOT, handshake};
 
@@ -115,33 +111,4 @@ fn refuses_a_low_order_key_share_on_both_versions() {
             }
         }
     }
-}
-
-/// Check that `absent` sends to the fallback and that the fallback completes handshakes.
-#[cfg(target_arch = "x86_64")]
-fn serves_without(absent: CpuFeature) {
-    let selection = TlsSelection::detect();
-    let TlsSelection::RustCrypto(FallbackReason::MissingCpuFeatures(missing)) = &selection else {
-        panic!("expected the fallback for a CPU without {absent}, got {selection:?}");
-    };
-    // Only the named feature may be missing, or the case would not show that it is tested.
-    assert_eq!(missing, &[absent]);
-    for version in VERSIONS {
-        let outcome = handshake(selection.crypto_provider(), server(), version, &RSA_2048);
-        assert_eq!(outcome, Ok(()), "{version:?}");
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-#[ignore = "needs qemu-x86_64 -cpu Haswell, which has no ADX"]
-fn a_cpu_without_adx_is_served_by_the_fallback() {
-    serves_without(CpuFeature::Adx);
-}
-
-#[cfg(target_arch = "x86_64")]
-#[test]
-#[ignore = "needs qemu-x86_64 -cpu Broadwell,-bmi2"]
-fn a_cpu_without_bmi2_is_served_by_the_fallback() {
-    serves_without(CpuFeature::Bmi2);
 }

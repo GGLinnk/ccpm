@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient, INDEX_RESPONSE_LIMIT};
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient, INDEX_RESPONSE_LIMIT, TimeLimits};
 
 use crate::archive;
 use crate::error::{Error, Result};
@@ -22,11 +22,11 @@ pub struct CcpkgClient {
 }
 
 impl CcpkgClient {
-    /// Build a client for a registry.
-    pub fn new(registry: CcpkgRegistry) -> Self {
+    /// Build a client for a registry, waiting on it no longer than `limits`.
+    pub fn new(registry: CcpkgRegistry, limits: TimeLimits) -> Self {
         CcpkgClient {
             registry,
-            http: HttpClient::new(),
+            http: HttpClient::new(limits),
         }
     }
 
