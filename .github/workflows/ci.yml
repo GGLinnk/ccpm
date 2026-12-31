@@ -32,6 +32,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+  deny:
+    # Every dependency is held to deny.toml: no known advisory, no licence it does not list.
+    name: Advisories and licences
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+          command-arguments: advisories licenses
+
   test:
     name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
