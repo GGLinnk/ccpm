@@ -3,6 +3,7 @@
 mod depfile;
 mod execution;
 mod executor;
+mod kept_diagnostics;
 mod staleness;
 
 pub(crate) use execution::Execution;

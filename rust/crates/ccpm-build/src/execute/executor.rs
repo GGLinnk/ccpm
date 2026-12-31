@@ -7,7 +7,7 @@ use ccpm_backend::{BuildBackend, Diagnostic};
 use rayon::prelude::*;
 
 use crate::error::{Error, Result, reject_failed_steps};
-use crate::execute::{Execution, staleness};
+use crate::execute::{Execution, kept_diagnostics, staleness};
 use crate::plan::{BuildGraph, BuildStep, StepAction};
 
 /// How one step of the graph ended.
@@ -26,6 +26,7 @@ enum Outcome {
 /// A step is out of date when a step it needs ran, or when its files or inputs changed.
 /// A failed step keeps the steps needing it from running, and the others still run.
 /// What the tools of a step report reaches `report` as soon as the step ends.
+/// An up-to-date step reports again what its tools reported when they made its output.
 ///
 /// # Errors
 ///
@@ -63,6 +64,10 @@ pub(crate) fn execute(
                 .any(|need| outcomes[need] == Outcome::Ran);
             if needed_one_ran || staleness::is_stale(action, &record) {
                 stale.push((index, record));
+            } else {
+                kept_diagnostics::kept(action.output())
+                    .iter()
+                    .for_each(report);
             }
         }
         report_compiles(graph, &wave, &stale, &mut execution);
@@ -170,6 +175,7 @@ fn run(step: &BuildStep, record: &str, backend: &dyn BuildBackend) -> Result<Vec
                 backend.link(objects, spec)?
             }
         };
+        kept_diagnostics::keep(action.output(), &built.diagnostics)?;
         Ok(built.diagnostics)
     })
 }

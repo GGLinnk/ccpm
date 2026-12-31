@@ -217,6 +217,7 @@ dependencies = [
  "ccpm-toolchain",
  "ccpm-workspace",
  "rayon",
+ "serde_json",
  "tempfile",
  "thiserror",
  "tracing",

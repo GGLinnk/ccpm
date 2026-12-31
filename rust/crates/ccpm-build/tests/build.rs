@@ -142,6 +142,28 @@ fn what_the_tools_of_a_build_report_reaches_the_caller() {
 }
 
 #[test]
+fn an_up_to_date_unit_repeats_its_warnings_until_it_is_rebuilt_without() {
+    let project = demo_project();
+    project.write("source/main.cpp", COMPILE_WARNING);
+    project.build().unwrap();
+    project.take_reported();
+
+    let again = project.build().unwrap();
+
+    assert_eq!(again.compiled, 0);
+    assert_eq!(
+        project.take_reported(),
+        ["packaged demoapp", "warning in main.cpp"],
+    );
+
+    project.write("source/main.cpp", "int main() {}");
+    project.build().unwrap();
+    project.take_reported();
+    project.build().unwrap();
+    assert_eq!(project.take_reported(), ["packaged demoapp"]);
+}
+
+#[test]
 fn a_failed_build_still_reports_the_warnings_of_its_other_units() {
     let project = demo_project();
     project.write("source/main.cpp", COMPILE_WARNING);
