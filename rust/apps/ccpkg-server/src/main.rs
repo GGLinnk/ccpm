@@ -33,8 +33,7 @@ struct Cli {
     /// The operation to run.
     #[command(subcommand)]
     command: Command,
-    /// The log filter directive (a level like `info`, or a target directive
-    /// like `ccpkg=debug`).
+    /// The log filter: a level such as `info`, or a target directive such as `ccpkg=debug`.
     #[arg(long, env = "CCPKG_LOG", default_value = DEFAULT_LOG_FILTER, global = true)]
     log_level: String,
     /// How log records are rendered.
@@ -58,8 +57,9 @@ enum Command {
         /// The registry data directory.
         #[arg(long, env = "CCPKG_DATA", default_value = DEFAULT_DATA_DIRECTORY)]
         data: PathBuf,
-        /// Enable the authenticated manual mirror-refresh endpoint
-        /// (`POST /api/v1/mirror`), rate-limited to once an hour.
+        /// Enable the authenticated manual mirror-refresh endpoint, at most once an hour.
+        ///
+        /// It answers `POST /api/v1/mirror`.
         #[arg(long, env = "CCPKG_ALLOW_MANUAL_REFRESH")]
         allow_manual_refresh: bool,
         #[command(flatten)]

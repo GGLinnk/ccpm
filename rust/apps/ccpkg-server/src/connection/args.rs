@@ -68,8 +68,9 @@ pub struct ConnectionArgs {
     /// Most bytes read away from the body of an answered request; the publish limit and 1 MiB unless set.
     #[arg(long, env = "CCPKG_MAX_DRAINED_BYTES", value_name = "BYTES")]
     max_drained_bytes: Option<u64>,
-    /// Longest time a closing connection is still read, so that its last answer is not lost, in
-    /// seconds; 0 closes at once.
+    /// Longest time a closing connection is still read, in seconds; 0 closes at once.
+    ///
+    /// Reading it keeps the last answer from being reset away.
     #[arg(
         long,
         env = "CCPKG_LINGER_TIMEOUT",

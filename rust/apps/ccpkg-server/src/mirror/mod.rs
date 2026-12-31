@@ -1,8 +1,8 @@
 //! Mirroring devkitPro packages into a ccpkg registry.
 //!
 //! devkitPro's pacman repository keeps only the current version of each package.
-//! Running this mirror repeatedly accumulates every version into the `ccpkg` index,
-//! since published versions are never removed once recorded.
+//! Running this mirror repeatedly accumulates every version into the `ccpkg` index.
+//! A published version is never removed once recorded.
 
 mod args;
 mod constants;

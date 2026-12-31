@@ -81,8 +81,8 @@ pub(super) fn closing(mut reply: Reply) -> Reply {
 
 /// The answer of a handler, its failure logged and sanitized.
 ///
-/// The full error chain is logged server-side; the client receives a generic message,
-/// so internal paths and parser detail never reach the wire.
+/// The full error chain is logged server-side.
+/// The client receives a generic message, so internal paths and parser detail never reach the wire.
 pub(super) fn of(result: Result<Reply>) -> Reply {
     result.unwrap_or_else(|error| {
         tracing::error!(error = ?error, "request handler failed");

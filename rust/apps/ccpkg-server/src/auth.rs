@@ -45,8 +45,7 @@ impl Tokens {
 
     /// Whether the headers of a request carry an accepted bearer token.
     ///
-    /// A registry with no tokens accepts none, so writes are closed until a
-    /// token is provisioned.
+    /// A registry with no tokens accepts none, so writes are closed until one is provisioned.
     pub fn authorizes(&self, headers: &HeaderMap) -> bool {
         headers
             .get(AUTHORIZATION)

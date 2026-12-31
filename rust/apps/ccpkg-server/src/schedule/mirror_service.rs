@@ -40,9 +40,8 @@ struct MirrorState {
 impl MirrorService {
     /// Start the background worker and return a handle to it.
     ///
-    /// The worker refreshes a week after the last recorded success (persisted
-    /// across restarts in `mirror-last-run`), and immediately on the first run
-    /// of a registry that has never mirrored.
+    /// The worker refreshes a week after the last recorded success, kept in `mirror-last-run`.
+    /// A registry that has never mirrored is refreshed at once.
     /// `settings` bounds each refresh.
     ///
     /// # Errors
