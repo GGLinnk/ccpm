@@ -256,6 +256,7 @@ dependencies = [
  "ccpm-build",
  "ccpm-ccpkg",
  "ccpm-core",
+ "ccpm-http",
  "ccpm-logging",
  "ccpm-manifest",
  "ccpm-plugin",

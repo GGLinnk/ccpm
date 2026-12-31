@@ -21,6 +21,7 @@ ccpm-backend.workspace = true
 ccpm-build.workspace = true
 ccpm-ccpkg.workspace = true
 ccpm-core.workspace = true
+ccpm-http.workspace = true
 ccpm-logging.workspace = true
 ccpm-manifest.workspace = true
 ccpm-plugin.workspace = true

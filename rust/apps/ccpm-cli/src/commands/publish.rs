@@ -10,6 +10,7 @@ use ccpm_ccpkg::{
     CcpkgClient, CcpkgRegistry, IndexDependency, PackageNameError, PublishRequest,
     check_package_name,
 };
+use ccpm_http::TimeLimits;
 use ccpm_manifest::{Dependency, Manifest};
 use ccpm_workspace::LoadedPackage;
 
@@ -44,7 +45,8 @@ pub fn run(args: &PublishArgs) -> Result<()> {
             .to_owned(),
     };
     let registry = CcpkgRegistry::new(&registry_url).context("the registry URL is invalid")?;
-    CcpkgClient::new(registry)
+    let limits = TimeLimits::from_secs(args.connect_timeout, args.idle_timeout);
+    CcpkgClient::new(registry, limits)
         .publish(&token, &request)
         .context("publishing to the registry")?;
 
