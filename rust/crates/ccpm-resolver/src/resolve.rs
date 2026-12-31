@@ -188,6 +188,16 @@ impl<'a> Walker<'a> {
 
     /// Walk the graph of `manifest`, then settle what needed every requirement.
     fn walk(mut self, manifest: &Manifest, manifest_dir: &Path) -> Result<Lockfile> {
+        // Said once for each resolution against a source, not for each read of the lockfile.
+        if matches!(self.source, Source::Backend(_)) {
+            for (package, feature) in &self.locked.unfetched {
+                tracing::warn!(
+                    %package,
+                    %feature,
+                    "a git dependency is not fetched, the feature asked of it has no effect",
+                );
+            }
+        }
         self.resolve_manifest_dependencies(manifest, manifest_dir)?;
         self.settle_locked()?;
         self.pass_over_unneeded();
@@ -277,16 +287,7 @@ impl<'a> Walker<'a> {
                     &manifest_dir.join(&path.path),
                     path.path.display().to_string(),
                 )?,
-                Dependency::Git(git) => {
-                    if !git.features.is_empty() {
-                        tracing::warn!(
-                            package = %key,
-                            features = %git.features.join(", "),
-                            "a git dependency is not fetched, the features asked of it have no effect",
-                        );
-                    }
-                    self.resolve_git(key, &git.git, git.rev.as_deref())
-                }
+                Dependency::Git(git) => self.resolve_git(key, &git.git, git.rev.as_deref()),
             };
             names.push(name);
         }

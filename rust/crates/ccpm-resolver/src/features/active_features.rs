@@ -13,6 +13,8 @@ pub struct ActiveFeatures {
     pub(super) packages: BTreeMap<String, ActivePackage>,
     /// Each root and each package something depends on, whatever its source.
     pub(super) reached: BTreeSet<String>,
+    /// Each git dependency with a feature asked of it, whose manifest is not read.
+    pub(crate) unfetched: BTreeSet<(String, String)>,
 }
 
 /// What is activated of one path package.

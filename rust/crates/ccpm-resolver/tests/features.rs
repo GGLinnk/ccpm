@@ -352,6 +352,18 @@ fn a_registry_package_has_no_feature_to_ask_for() {
 }
 
 #[test]
+fn a_feature_of_a_git_dependency_is_accepted_while_nothing_fetches_it() {
+    let tree = Tree::new(
+        "[dependencies]\nnet = { git = \"https://example.invalid/net.git\", features = [\"tls\"] }\n\n\
+         [features]\nssl = [\"net/ssl\"]\n",
+    );
+
+    let locked = tree.lock(&source(&[]), &Lockfile::default()).unwrap();
+
+    assert_eq!(names(&tree.asked("ssl").restrict(&locked)), ["net"]);
+}
+
+#[test]
 fn a_locked_package_nothing_active_needs_may_be_gone_and_keeps_its_entry() {
     let tree = Tree::new("[dependencies]\ncurl = { optional = true }\nzlib = {}\n");
     let held = tree

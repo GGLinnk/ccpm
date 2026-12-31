@@ -339,8 +339,13 @@ impl<'a> Activation<'a> {
                 }
                 entry.to_owned()
             }
-            // Its manifest is not read, so what is asked of it is taken as it is.
-            Dependency::Git(_) => entry.to_owned(),
+            // Its manifest is not read, so what is asked of it is only noted.
+            Dependency::Git(_) => {
+                for feature in dependency.features() {
+                    self.note_unfetched(entry, feature);
+                }
+                entry.to_owned()
+            }
         };
         self.of(package).children.insert(name.clone());
         self.active.reached.insert(name);
@@ -364,8 +369,18 @@ impl<'a> Activation<'a> {
             Dependency::Version(_) | Dependency::Registry(_) => {
                 Err(registry_feature(requester.clone(), entry, feature))
             }
-            Dependency::Git(_) => Ok(()),
+            Dependency::Git(_) => {
+                self.note_unfetched(entry, feature);
+                Ok(())
+            }
         }
+    }
+
+    /// Note a feature asked of a git dependency.
+    fn note_unfetched(&mut self, package: &str, feature: &str) {
+        self.active
+            .unfetched
+            .insert((package.to_owned(), feature.to_owned()));
     }
 }
 
