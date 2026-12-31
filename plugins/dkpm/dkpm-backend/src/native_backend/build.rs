@@ -1,5 +1,6 @@
 //! Native build backend.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -95,6 +96,7 @@ impl BuildBackend for NativeBuildBackend {
     }
 
     fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<PathBuf> {
+        remove_if_present(output)?;
         process::run(
             &mut self.archive_command(objects, output),
             "aarch64-none-elf-ar",
@@ -132,6 +134,17 @@ impl BuildBackend for NativeBuildBackend {
         self.devkitpro.apply_env(&mut assemble);
         process::run(&mut assemble, "aarch64-none-elf-gcc")?;
         Ok(object_path)
+    }
+}
+
+/// Remove a file, accepting that there is none.
+fn remove_if_present(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(Error::Io {
+            source: Box::new(error),
+        }),
     }
 }
 
@@ -193,6 +206,18 @@ mod tests {
         assert!(args.contains(&"-lnx".to_owned()));
         // The dependency archive is passed as a positional input.
         assert!(args.contains(&"deps/libnxspdlog.a".to_owned()));
+    }
+
+    #[test]
+    fn archive_starts_from_an_absent_library() {
+        let (temp, backend) = backend();
+        let output = temp.path().join("libfoo.a");
+        std::fs::write(&output, "a member of an earlier build").unwrap();
+
+        // The fake installation holds no archiver, so the run itself fails.
+        assert!(backend.archive(&[], &output).is_err());
+
+        assert!(!output.exists());
     }
 
     #[test]

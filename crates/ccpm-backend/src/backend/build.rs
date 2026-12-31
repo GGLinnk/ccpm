@@ -61,6 +61,8 @@ pub trait BuildBackend: Send + Sync {
     fn compile(&self, unit: &CompileUnit) -> Result<PathBuf>;
 
     /// Archive object files into a static library, returning its path.
+    ///
+    /// The library holds exactly `objects`, whatever `output` held before.
     fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<PathBuf>;
 
     /// Link object files into an executable, returning its path.
