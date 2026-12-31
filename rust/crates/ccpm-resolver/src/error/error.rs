@@ -85,9 +85,9 @@ pub enum Error {
         available: String,
     },
 
-    /// The package source cannot serve packages as the lockfile records them.
+    /// Packages the lockfile records are neither installed nor served as recorded.
     #[error(
-        "the package source no longer serves what ccpm.lock holds:{}",
+        "neither an installed copy nor the package source gives what ccpm.lock holds:{}",
         lines(.packages)
     )]
     LockedPackagesUnavailable {
@@ -110,7 +110,7 @@ fn listed(requirements: &[StatedRequirement]) -> String {
     requirements.join(" and ")
 }
 
-/// One line for each package the source cannot serve.
+/// One line for each package that cannot be given as recorded.
 fn lines(packages: &[LockedPackageUnavailable]) -> String {
     packages
         .iter()

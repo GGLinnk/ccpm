@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ccpm_backend::{PackageBackend, PackageMeta};
+use ccpm_backend::{PackageBackend, PackageMeta, PinnedPackage};
 use ccpm_core::{PacmanVersion, PacmanVersionReq, Target};
 use ccpm_manifest::{
     Dependency, LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile, MANIFEST_FILE_NAME,
@@ -23,13 +23,15 @@ use crate::error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
 /// Git dependencies are locked without their own dependencies, so `ccpm.lock` lists them.
 ///
 /// A registry package `held` records keeps its version and checksum, and a git one its commit.
+/// An installed copy of a locked version satisfies the lock, whatever the source serves.
+/// The source is asked only for what no installed copy satisfies.
 /// A locked version failing a requirement a manifest states is released, and resolved anew.
 /// An empty `held` locks nothing.
 ///
 /// # Errors
 ///
 /// A dependency cannot be found or read, or no version meets every requirement on it.
-/// [`Error::LockedPackagesUnavailable`] when the source cannot serve what `held` locks.
+/// [`Error::LockedPackagesUnavailable`] when what `held` locks is neither installed nor served.
 pub fn resolve(
     root_manifest: &Manifest,
     root_dir: &Path,
@@ -80,13 +82,13 @@ struct Walker<'a> {
     /// The lockfile the walk is held to.
     held: &'a Lockfile,
     resolved: BTreeMap<String, LockedPackage>,
-    /// Each registry package walked.
+    /// Each registry package walked or queued.
     reached: BTreeSet<String>,
-    /// Each registry package the source offers, with the version offered.
-    offered: BTreeMap<String, String>,
-    /// The packages offered at no locked version, whose dependencies are still to walk.
-    moved: Vec<MovedPackage>,
-    /// The locked packages the source cannot serve.
+    /// Each registry package walked, with the version it takes.
+    taken: BTreeMap<String, String>,
+    /// The locked packages reached and still to settle.
+    queued: Vec<QueuedPackage>,
+    /// The locked packages nothing can give as recorded.
     unavailable: Vec<LockedPackageUnavailable>,
     /// Each requirement stated on a registry package, as read and as written.
     requirements: BTreeMap<String, Vec<(PacmanVersionReq, StatedRequirement)>>,
@@ -95,17 +97,13 @@ struct Walker<'a> {
     declared: BTreeMap<String, Declaration>,
 }
 
-/// A registry package offered at no locked version.
+/// A locked registry package reached by the walk.
 ///
-/// Whether its lock binds is known once every requirement is.
-struct MovedPackage {
+/// What it takes is settled once every requirement is known.
+struct QueuedPackage {
     /// The full package name.
     name: String,
-    /// The version the source offers.
-    offered: String,
-    /// The dependencies of the offered version.
-    dependencies: Vec<String>,
-    /// The packages being walked when this one was reached, itself among them.
+    /// The packages being walked when this one was reached.
     chain: BTreeSet<String>,
 }
 
@@ -128,8 +126,8 @@ impl<'a> Walker<'a> {
             held,
             resolved: BTreeMap::new(),
             reached: BTreeSet::new(),
-            offered: BTreeMap::new(),
-            moved: Vec::new(),
+            taken: BTreeMap::new(),
+            queued: Vec::new(),
             unavailable: Vec::new(),
             requirements: BTreeMap::new(),
             visiting: BTreeSet::new(),
@@ -140,7 +138,7 @@ impl<'a> Walker<'a> {
     /// Walk the graph of `manifest`, then settle what needed every requirement.
     fn walk(mut self, manifest: &Manifest, manifest_dir: &Path) -> Result<Lockfile> {
         self.resolve_manifest_dependencies(manifest, manifest_dir)?;
-        self.settle_moved()?;
+        self.settle_locked()?;
         if !self.unavailable.is_empty() {
             self.unavailable
                 .sort_by(|left, right| left.package().cmp(right.package()));
@@ -233,7 +231,7 @@ impl<'a> Walker<'a> {
     fn check_requirements(&self) -> Result<()> {
         for (package, requirements) in &self.requirements {
             // A requirement is only recorded on a package the walk then resolves.
-            let Some(available) = self.offered.get(package) else {
+            let Some(available) = self.taken.get(package) else {
                 continue;
             };
             if !self.meets_requirements(package, available) {
@@ -261,18 +259,30 @@ impl<'a> Walker<'a> {
                 package: package.to_owned(),
             });
         }
-        if self.reached.contains(package) {
+        if !self.reached.insert(package.to_owned()) {
             return Ok(());
         }
 
         let locked = self.locked_registry(package);
-        let meta = match self.source {
-            Source::Backend(backend) => backend.resolved_meta(package)?,
-            Source::Lockfile => recorded(package, &locked),
-        };
-        let Some(meta) = meta else {
-            return self.not_offered(package, &locked);
-        };
+        match self.source {
+            Source::Lockfile => match recorded(package, &locked) {
+                Some(meta) => self.take(package, meta),
+                None => Ok(()),
+            },
+            // Whether a lock binds is known once every requirement is.
+            Source::Backend(_) if !locked.is_empty() => {
+                self.queued.push(QueuedPackage {
+                    name: package.to_owned(),
+                    chain: self.visiting.clone(),
+                });
+                Ok(())
+            }
+            Source::Backend(backend) => self.take(package, offer(backend, package)?),
+        }
+    }
+
+    /// Record a registry package as `meta` describes it, then walk what it depends on.
+    fn take(&mut self, package: &str, meta: PackageMeta) -> Result<()> {
         let mut dependencies = meta.depends;
         dependencies.sort();
         dependencies.dedup();
@@ -282,38 +292,8 @@ impl<'a> Walker<'a> {
             dependencies = dependencies.len(),
             "resolved registry package",
         );
-
-        let same_version: Vec<&LockedPackage> = locked
-            .iter()
-            .copied()
-            .filter(|locked| locked.version == meta.version)
-            .collect();
-        if let Some((recorded, offered)) = changed_checksum(&same_version, meta.checksum.as_deref())
-        {
-            self.unavailable
-                .push(LockedPackageUnavailable::ChecksumChanged {
-                    package: package.to_owned(),
-                    version: meta.version.clone(),
-                    locked: recorded,
-                    offered,
-                });
-        }
-        if !locked.is_empty() && same_version.is_empty() {
-            let mut chain = self.visiting.clone();
-            chain.insert(package.to_owned());
-            self.moved.push(MovedPackage {
-                name: package.to_owned(),
-                offered: meta.version.clone(),
-                dependencies: dependencies.clone(),
-                chain,
-            });
-        } else {
-            self.follow(package, &dependencies)?;
-        }
-
-        self.reached.insert(package.to_owned());
-        self.offered
-            .insert(package.to_owned(), meta.version.clone());
+        self.follow(package, &dependencies)?;
+        self.taken.insert(package.to_owned(), meta.version.clone());
         self.resolved.insert(
             package.to_owned(),
             LockedPackage {
@@ -340,26 +320,6 @@ impl<'a> Walker<'a> {
             .collect()
     }
 
-    /// Deal with a registry package the source does not offer.
-    ///
-    /// A locked one is recorded as unavailable, and what it depends on is still walked.
-    fn not_offered(&mut self, package: &str, locked: &[&LockedPackage]) -> Result<()> {
-        if locked.is_empty() {
-            return match self.source {
-                Source::Backend(_) => Err(Error::PackageNotFound {
-                    package: package.to_owned(),
-                }),
-                Source::Lockfile => Ok(()),
-            };
-        }
-        self.unavailable.push(LockedPackageUnavailable::Withdrawn {
-            package: package.to_owned(),
-            locked: versions(locked),
-        });
-        self.reached.insert(package.to_owned());
-        self.follow(package, &dependencies_of(locked))
-    }
-
     /// Resolve the registry dependencies of `package`.
     fn follow(&mut self, package: &str, dependencies: &[String]) -> Result<()> {
         self.visiting.insert(package.to_owned());
@@ -370,37 +330,81 @@ impl<'a> Walker<'a> {
         Ok(())
     }
 
-    /// Walk what each moved package depends on, now that every requirement is known.
-    ///
-    /// A locked version meeting every requirement binds: the package is unavailable.
-    /// Otherwise the manifests ask for another one, and the offered version is walked.
-    fn settle_moved(&mut self) -> Result<()> {
-        while let Some(moved) = self.moved.pop() {
-            let locked = self.locked_registry(&moved.name);
-            let binds = locked
-                .iter()
-                .any(|locked| self.meets_requirements(&moved.name, &locked.version));
-            let dependencies = if binds {
-                self.unavailable
-                    .push(LockedPackageUnavailable::VersionMoved {
-                        package: moved.name.clone(),
-                        locked: versions(&locked),
-                        offered: moved.offered,
-                    });
-                dependencies_of(&locked)
-            } else {
-                tracing::info!(
-                    package = %moved.name,
-                    version = %moved.offered,
-                    "the locked version meets the requirements no more, and is released",
-                );
-                moved.dependencies
-            };
-            self.visiting = moved.chain;
-            self.follow(&moved.name, &dependencies)?;
-            self.visiting.clear();
+    /// Settle each queued package, now that every requirement is known.
+    fn settle_locked(&mut self) -> Result<()> {
+        // A walk of the lockfile alone queues nothing.
+        let Source::Backend(backend) = self.source else {
+            return Ok(());
+        };
+        while let Some(queued) = self.queued.pop() {
+            self.visiting = queued.chain;
+            self.settle(backend, &queued.name)?;
         }
         Ok(())
+    }
+
+    /// Take a locked package from its installed copy or its source, or record why neither gives it.
+    ///
+    /// Only the locked versions meeting every requirement bind, and without one the lock is released.
+    fn settle(&mut self, backend: &dyn PackageBackend, package: &str) -> Result<()> {
+        let locked = self.locked_registry(package);
+        let binding: Vec<&LockedPackage> = locked
+            .iter()
+            .copied()
+            .filter(|locked| self.meets_requirements(package, &locked.version))
+            .collect();
+        if binding.is_empty() {
+            let meta = offer(backend, package)?;
+            tracing::info!(
+                package,
+                version = %meta.version,
+                "the locked version fails the requirements, and is released",
+            );
+            return self.take(package, meta);
+        }
+
+        let installed = backend.installed(package)?;
+        if let Some(copy) = &installed
+            && let Some(satisfied) = binding.iter().find(|locked| copy.matches(&pinned(locked)))
+        {
+            return self.take(package, described(satisfied));
+        }
+        let installed = installed.map(|copy| copy.version);
+        let Some(meta) = backend.resolved_meta(package)? else {
+            self.unavailable.push(LockedPackageUnavailable::Withdrawn {
+                package: package.to_owned(),
+                locked: versions(&binding),
+                installed,
+            });
+            return self.follow(package, &dependencies_of(&binding));
+        };
+        let same_version: Vec<&LockedPackage> = binding
+            .iter()
+            .copied()
+            .filter(|locked| locked.version == meta.version)
+            .collect();
+        if same_version.is_empty() {
+            self.unavailable
+                .push(LockedPackageUnavailable::VersionMoved {
+                    package: package.to_owned(),
+                    locked: versions(&binding),
+                    offered: meta.version,
+                    installed,
+                });
+            return self.follow(package, &dependencies_of(&binding));
+        }
+        if let Some((recorded, offered)) = changed_checksum(&same_version, meta.checksum.as_deref())
+        {
+            self.unavailable
+                .push(LockedPackageUnavailable::ChecksumChanged {
+                    package: package.to_owned(),
+                    version: meta.version.clone(),
+                    locked: recorded,
+                    offered,
+                    installed,
+                });
+        }
+        self.take(package, meta)
     }
 
     /// Whether `version` of `package` meets every requirement stated on it.
@@ -523,6 +527,34 @@ impl<'a> Walker<'a> {
     }
 }
 
+/// The exact package a locked entry records.
+pub fn pinned(locked: &LockedPackage) -> PinnedPackage {
+    PinnedPackage {
+        name: locked.name.clone(),
+        version: locked.version.clone(),
+        checksum: locked.checksum.clone(),
+    }
+}
+
+/// What the backend offers of a package the lockfile does not bind.
+fn offer(backend: &dyn PackageBackend, package: &str) -> Result<PackageMeta> {
+    backend
+        .resolved_meta(package)?
+        .ok_or_else(|| Error::PackageNotFound {
+            package: package.to_owned(),
+        })
+}
+
+/// A locked entry in the words of a package source.
+fn described(locked: &LockedPackage) -> PackageMeta {
+    PackageMeta {
+        name: locked.name.clone(),
+        version: locked.version.clone(),
+        checksum: locked.checksum.clone(),
+        depends: locked.dependencies.clone(),
+    }
+}
+
 /// What the lockfile records of a registry package, none when it records nothing.
 ///
 /// Several entries of one name give the first version and every dependency.
@@ -530,9 +562,8 @@ fn recorded(package: &str, locked: &[&LockedPackage]) -> Option<PackageMeta> {
     let first = locked.first()?;
     Some(PackageMeta {
         name: package.to_owned(),
-        version: first.version.clone(),
-        checksum: first.checksum.clone(),
         depends: dependencies_of(locked),
+        ..described(first)
     })
 }
 
@@ -578,7 +609,7 @@ fn changed_checksum(
 mod tests {
     use std::fs;
 
-    use ccpm_backend::{PackageBackend, PackageMeta, Result as BackendResult};
+    use ccpm_backend::{PackageBackend, PackageMeta, PinnedPackage, Result as BackendResult};
     use ccpm_core::BackendKind;
     use tempfile::TempDir;
 
@@ -616,10 +647,13 @@ mod tests {
         fn resolved_meta(&self, name: &str) -> BackendResult<Option<PackageMeta>> {
             Ok(self.packages.iter().find(|meta| meta.name == name).cloned())
         }
-        fn installed(&self, _name: &str) -> BackendResult<bool> {
-            Ok(false)
+        fn installed(&self, _name: &str) -> BackendResult<Option<PinnedPackage>> {
+            Ok(None)
         }
         fn ensure_installed(&self, _packages: &[String]) -> BackendResult<()> {
+            Ok(())
+        }
+        fn install(&self, _packages: &[PinnedPackage]) -> BackendResult<()> {
             Ok(())
         }
     }

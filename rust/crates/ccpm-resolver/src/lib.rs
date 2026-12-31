@@ -4,4 +4,4 @@ mod error;
 mod resolve;
 
 pub use error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
-pub use resolve::{resolve, resolve_from_lock};
+pub use resolve::{pinned, resolve, resolve_from_lock};
