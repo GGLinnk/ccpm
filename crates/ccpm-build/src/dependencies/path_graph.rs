@@ -1,6 +1,7 @@
 //! The path dependencies reached from a consumer.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_core::Target;
@@ -27,6 +28,16 @@ pub(super) struct PathDependencies {
     pub packages: Vec<PathPackage>,
     /// Indices into `packages`, each before the indices of the packages it depends on.
     pub link_order: Vec<usize>,
+    /// Directories left out because an earlier one declares the same package name.
+    pub shadowed: Vec<ShadowedDirectory>,
+}
+
+/// A package directory left out of the build.
+pub(super) struct ShadowedDirectory {
+    /// Index into `packages` of the package built under the same name.
+    pub built: usize,
+    /// The directory that is not built.
+    pub directory: PathBuf,
 }
 
 impl PathDependencies {
@@ -88,6 +99,7 @@ pub(super) struct PathGraph<'a> {
     packages: Vec<PathPackage>,
     /// Indices into `packages`, each after the indices of the packages it depends on.
     finished: Vec<usize>,
+    shadowed: Vec<ShadowedDirectory>,
 }
 
 impl<'a> PathGraph<'a> {
@@ -102,6 +114,7 @@ impl<'a> PathGraph<'a> {
             visited: BTreeMap::new(),
             packages: Vec::new(),
             finished: Vec::new(),
+            shadowed: Vec::new(),
         };
         graph.visit(manifest, manifest_dir)?;
         // A static linker reads each archive once, so a shared package follows all of its users.
@@ -109,6 +122,7 @@ impl<'a> PathGraph<'a> {
         Ok(PathDependencies {
             packages: graph.packages,
             link_order: graph.finished,
+            shadowed: graph.shadowed,
         })
     }
 
@@ -129,6 +143,12 @@ impl<'a> PathGraph<'a> {
                 }
             })?;
             if let Some(&index) = self.visited.get(&package.name) {
+                if canonical(&directory)? != canonical(&self.packages[index].directory)? {
+                    self.shadowed.push(ShadowedDirectory {
+                        built: index,
+                        directory,
+                    });
+                }
                 direct.push(index);
                 continue;
             }
@@ -146,4 +166,12 @@ impl<'a> PathGraph<'a> {
         }
         Ok(direct)
     }
+}
+
+/// The one spelling of an existing directory, to tell two paths to it from two directories.
+fn canonical(directory: &Path) -> Result<PathBuf> {
+    fs::canonicalize(directory).map_err(|source| Error::Io {
+        path: directory.to_path_buf(),
+        source,
+    })
 }
