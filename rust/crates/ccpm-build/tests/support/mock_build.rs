@@ -84,12 +84,9 @@ impl BuildBackend for MockBuild {
         Ok(spec.output.clone())
     }
 
-    fn embed_data(&self, data_file: &Path, output_dir: &Path) -> BackendResult<PathBuf> {
-        let object = output_dir
-            .join(data_file.file_name().unwrap())
-            .with_extension("o");
-        fs::write(&object, fs::read(data_file).unwrap()).unwrap();
-        Ok(object)
+    fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
+        fs::write(object, fs::read(data_file).unwrap()).unwrap();
+        Ok(object.to_path_buf())
     }
 }
 

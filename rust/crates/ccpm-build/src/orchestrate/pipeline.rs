@@ -10,7 +10,7 @@ use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind}
 
 use crate::compile::{flags, sources};
 use crate::error::{Error, Result, reject_failed_units};
-use crate::layout::{BuildLayout, create_dir};
+use crate::layout::{BuildLayout, create_dir, object_path};
 use crate::orchestrate::{BuildReport, BuildRequest};
 use crate::{compile, dependencies, fingerprint};
 
@@ -233,7 +233,8 @@ fn embed_data(
             })?;
             let path = entry.path();
             if path.is_file() {
-                objects.push(backend.embed_data(&path, &layout.object_dir())?);
+                let object = object_path(&layout.object_dir(), &path);
+                objects.push(backend.embed_data(&path, &object)?);
             }
         }
     }

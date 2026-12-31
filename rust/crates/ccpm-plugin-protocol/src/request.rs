@@ -59,8 +59,8 @@ pub enum Request {
     EmbedData {
         /// The data file to embed.
         data_file: PathBuf,
-        /// The directory the object is written to.
-        output_dir: PathBuf,
+        /// The object to produce.
+        object: PathBuf,
     },
     /// Package a linked executable (`PackagingBackend::package`).
     Package {

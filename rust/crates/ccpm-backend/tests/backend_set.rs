@@ -53,7 +53,7 @@ impl BuildBackend for Unsupported {
     fn link(&self, _objects: &[PathBuf], _spec: &LinkSpec) -> Result<PathBuf> {
         Err(unsupported("link"))
     }
-    fn embed_data(&self, _data_file: &Path, _output_dir: &Path) -> Result<PathBuf> {
+    fn embed_data(&self, _data_file: &Path, _object: &Path) -> Result<PathBuf> {
         Err(unsupported("embed_data"))
     }
 }

@@ -221,10 +221,10 @@ impl BuildBackend for ProcessBackend {
         })?)
     }
 
-    fn embed_data(&self, data_file: &Path, output_dir: &Path) -> ccpm_backend::Result<PathBuf> {
+    fn embed_data(&self, data_file: &Path, object: &Path) -> ccpm_backend::Result<PathBuf> {
         expect_artifact(self.call(Request::EmbedData {
             data_file: data_file.to_path_buf(),
-            output_dir: output_dir.to_path_buf(),
+            object: object.to_path_buf(),
         })?)
     }
 }

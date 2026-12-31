@@ -517,6 +517,23 @@ fn a_failed_unit_does_not_discard_the_other_units() {
 }
 
 #[test]
+fn data_files_of_one_stem_keep_their_own_objects() {
+    let project = data_project();
+    project.write("data/a.b.bin", "first");
+    project.write("data/a.c.bin", "second");
+
+    project.build().unwrap();
+
+    let mut contents: Vec<String> = linked_objects(&project)
+        .iter()
+        .map(|object| fs::read_to_string(object).unwrap())
+        .filter(|content| ["first", "second", "old bytes"].contains(&content.as_str()))
+        .collect();
+    contents.sort();
+    assert_eq!(contents, ["first", "old bytes", "second"]);
+}
+
+#[test]
 fn a_removed_header_recompiles_the_units_that_included_it() {
     let project = demo_project();
     project.write("include/value.h", "");

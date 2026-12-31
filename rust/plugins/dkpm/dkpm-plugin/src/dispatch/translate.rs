@@ -45,13 +45,10 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
         Request::Link { objects, spec } => {
             artifact(require_toolchain(capabilities)?.build.link(objects, spec))
         }
-        Request::EmbedData {
-            data_file,
-            output_dir,
-        } => artifact(
+        Request::EmbedData { data_file, object } => artifact(
             require_toolchain(capabilities)?
                 .build
-                .embed_data(data_file, output_dir),
+                .embed_data(data_file, object),
         ),
         Request::Package { request } => {
             artifact(require_toolchain(capabilities)?.packaging.package(request))
@@ -200,8 +197,8 @@ mod tests {
         fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
             Ok(spec.output.clone())
         }
-        fn embed_data(&self, _data_file: &Path, output_dir: &Path) -> BackendResult<PathBuf> {
-            Ok(output_dir.join("data.o"))
+        fn embed_data(&self, _data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
+            Ok(object.to_path_buf())
         }
     }
 
@@ -298,8 +295,8 @@ mod tests {
         fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
             Stub.link(objects, spec)
         }
-        fn embed_data(&self, data_file: &Path, output_dir: &Path) -> BackendResult<PathBuf> {
-            Stub.embed_data(data_file, output_dir)
+        fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
+            Stub.embed_data(data_file, object)
         }
     }
 
@@ -328,6 +325,18 @@ mod tests {
             archiver.request.into_inner().unwrap(),
             Some((objects, PathBuf::from("libfoo.a"))),
         );
+    }
+
+    #[test]
+    fn an_embed_request_names_the_object_the_backend_produces() {
+        let request = Request::EmbedData {
+            data_file: PathBuf::from("data/blob.bin"),
+            object: PathBuf::from("obj/blob.o"),
+        };
+
+        let response = dispatch(&request, &capabilities());
+
+        assert_eq!(response, Ok(Reply::Artifact(PathBuf::from("obj/blob.o"))));
     }
 
     #[test]

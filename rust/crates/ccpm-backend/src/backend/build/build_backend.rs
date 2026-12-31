@@ -23,6 +23,6 @@ pub trait BuildBackend: Send + Sync {
     /// Link object files into an executable, returning its path.
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<PathBuf>;
 
-    /// Embed a raw data file as a linkable object under `output_dir`, returning its path.
-    fn embed_data(&self, data_file: &Path, output_dir: &Path) -> Result<PathBuf>;
+    /// Embed a raw data file as the linkable object `object`, returning that path.
+    fn embed_data(&self, data_file: &Path, object: &Path) -> Result<PathBuf>;
 }

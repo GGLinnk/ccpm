@@ -60,6 +60,14 @@ impl NativeBuildBackend {
         command
     }
 
+    /// Build the command assembling an embedded data file into `object`.
+    fn assemble_command(&self, assembly: &Path, object: &Path) -> Command {
+        let mut command = Command::new(self.target.cc());
+        command.arg("-c").arg(assembly).arg("-o").arg(object);
+        self.devkitpro.apply_env(&mut command);
+        command
+    }
+
     /// Build the linker command line.
     fn link_command(&self, objects: &[PathBuf], spec: &LinkSpec) -> Command {
         let driver = if spec.link_with_cxx {
@@ -112,10 +120,8 @@ impl BuildBackend for NativeBuildBackend {
         Ok(spec.output.clone())
     }
 
-    fn embed_data(&self, data_file: &Path, output_dir: &Path) -> Result<PathBuf> {
-        let stem = data_file.file_stem().unwrap_or_default();
-        let assembly_path = output_dir.join(stem).with_extension("s");
-        let object_path = output_dir.join(stem).with_extension("o");
+    fn embed_data(&self, data_file: &Path, object: &Path) -> Result<PathBuf> {
+        let assembly_path = object.with_extension("s");
 
         let mut bin2s = Command::new(self.devkitpro.tool("bin2s"));
         bin2s.arg(data_file);
@@ -125,15 +131,11 @@ impl BuildBackend for NativeBuildBackend {
             source: Box::new(source),
         })?;
 
-        let mut assemble = Command::new(self.target.cc());
-        assemble
-            .arg("-c")
-            .arg(&assembly_path)
-            .arg("-o")
-            .arg(&object_path);
-        self.devkitpro.apply_env(&mut assemble);
-        process::run(&mut assemble, "aarch64-none-elf-gcc")?;
-        Ok(object_path)
+        process::run(
+            &mut self.assemble_command(&assembly_path, object),
+            "aarch64-none-elf-gcc",
+        )?;
+        Ok(object.to_path_buf())
     }
 }
 
@@ -226,6 +228,16 @@ mod tests {
         assert!(position("main.o") < position("libuser.a"));
         assert!(position("libuser.a") < position("libshared.a"));
         assert!(position("libshared.a") < position("-lnx"));
+    }
+
+    #[test]
+    fn an_embedded_data_file_is_assembled_into_the_requested_object() {
+        let (_temp, backend) = backend();
+        let command =
+            backend.assemble_command(Path::new("obj/a.b.bin-1.s"), Path::new("obj/a.b.bin-1.o"));
+
+        let args = args(&command);
+        assert_eq!(args, ["-c", "obj/a.b.bin-1.s", "-o", "obj/a.b.bin-1.o"]);
     }
 
     #[test]
