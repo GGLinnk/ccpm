@@ -7,7 +7,6 @@
 mod archive;
 mod client;
 mod error;
-mod http;
 mod index;
 mod publish;
 mod registry;

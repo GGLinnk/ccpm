@@ -1,5 +1,7 @@
 //! Error type for the ccpkg client.
 
+use ccpm_http::HttpError;
+
 /// An error produced while operating against a ccpkg registry.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -12,14 +14,8 @@ pub enum Error {
     },
 
     /// An HTTP request to the registry failed.
-    #[error("fetching {url} failed")]
-    Http {
-        /// The URL that was being fetched.
-        url: String,
-        /// The underlying transport failure.
-        #[source]
-        source: Box<ureq::Error>,
-    },
+    #[error(transparent)]
+    Http(#[from] HttpError),
 
     /// An index file was not valid UTF-8.
     #[error("the index file {url} is not valid UTF-8")]

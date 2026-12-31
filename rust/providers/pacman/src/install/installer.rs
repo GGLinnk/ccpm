@@ -1,7 +1,8 @@
 //! Orchestrating download, verification, extraction, and recording.
 
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient};
+
 use crate::error::{Error, Result};
-use crate::http::HttpFetcher;
 use crate::install::extract::extract_package;
 use crate::install::ledger::InstallLedger;
 use crate::install::record::{InstallResult, InstalledPackage};
@@ -15,7 +16,7 @@ use crate::resolve::ResolutionPlan;
 /// A package already recorded at the resolved version and checksum is left
 /// in place and reported as [`InstallResult::AlreadyCurrent`].
 pub(crate) fn install(
-    fetcher: &HttpFetcher,
+    http: &HttpClient,
     repositories: &[Repository],
     plan: &ResolutionPlan,
     prefix: &InstallPrefix,
@@ -30,7 +31,7 @@ pub(crate) fn install(
             results.push(InstallResult::AlreadyCurrent(current.clone()));
             continue;
         }
-        let archive = fetch_package(fetcher, repositories, &package.file_name)?;
+        let archive = fetch_package(http, repositories, &package.file_name)?;
         verify_sha256(&archive, &package.sha256, &package.name)?;
         extract_package(&archive, prefix, &package.name)?;
         let record = InstalledPackage {
@@ -47,15 +48,15 @@ pub(crate) fn install(
 
 /// Fetch a package archive, trying each repository until one serves it.
 pub(crate) fn fetch_package(
-    fetcher: &HttpFetcher,
+    http: &HttpClient,
     repositories: &[Repository],
     file_name: &str,
 ) -> Result<Vec<u8>> {
     let mut last_error = None;
     for repository in repositories {
-        match fetcher.get_bytes(&repository.package_url(file_name)) {
+        match http.get(&repository.package_url(file_name), ARCHIVE_RESPONSE_LIMIT) {
             Ok(bytes) => return Ok(bytes),
-            Err(error) => last_error = Some(error),
+            Err(error) => last_error = Some(Error::from(error)),
         }
     }
     Err(last_error.unwrap_or(Error::NoRepositoriesConfigured))

@@ -7,7 +7,6 @@
 mod client;
 mod db;
 mod error;
-mod http;
 mod install;
 mod prefix;
 mod repository;

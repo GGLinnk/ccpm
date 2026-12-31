@@ -11,10 +11,10 @@ description = "Client for the ccpkg registry: the sparse package index and its r
 workspace = true
 
 [dependencies]
+ccpm-http.workspace = true
 pubgrub = "0.4.0"
 semver.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-sha2 = "0.10"
+sha2.workspace = true
 thiserror.workspace = true
-ureq = "3.3.0"

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use ccpm_http::HttpError;
+
 /// An error produced while operating a pacman repository client.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -22,14 +24,8 @@ pub enum Error {
     NoRepositoriesConfigured,
 
     /// An HTTP request failed.
-    #[error("fetching {url} failed")]
-    Http {
-        /// The URL that was being fetched.
-        url: String,
-        /// The underlying transport failure.
-        #[source]
-        source: Box<ureq::Error>,
-    },
+    #[error(transparent)]
+    Http(#[from] HttpError),
 
     /// A filesystem operation failed.
     #[error("{operation} {path}")]

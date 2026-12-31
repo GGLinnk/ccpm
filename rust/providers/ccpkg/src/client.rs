@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient, INDEX_RESPONSE_LIMIT};
+
 use crate::archive;
 use crate::error::{Error, Result};
-use crate::http::HttpFetcher;
 use crate::index::{IndexRecord, parse_index_file};
 use crate::publish::PublishRequest;
 use crate::registry::CcpkgRegistry;
@@ -17,7 +18,7 @@ use crate::resolve::{RecordSet, solve};
 #[derive(Debug)]
 pub struct CcpkgClient {
     registry: CcpkgRegistry,
-    fetcher: HttpFetcher,
+    http: HttpClient,
 }
 
 impl CcpkgClient {
@@ -25,7 +26,7 @@ impl CcpkgClient {
     pub fn new(registry: CcpkgRegistry) -> Self {
         CcpkgClient {
             registry,
-            fetcher: HttpFetcher::new(),
+            http: HttpClient::new(),
         }
     }
 
@@ -34,7 +35,7 @@ impl CcpkgClient {
     /// Returns an empty list when the package is not in the index.
     pub fn records(&self, name: &str) -> Result<Vec<IndexRecord>> {
         let url = self.registry.index_url(name);
-        match self.fetcher.get_optional(&url)? {
+        match self.http.get_optional(&url, INDEX_RESPONSE_LIMIT)? {
             Some(bytes) => {
                 let text = String::from_utf8(bytes).map_err(|_| Error::IndexEncoding { url })?;
                 parse_index_file(&text)
@@ -51,8 +52,8 @@ impl CcpkgClient {
     pub fn download_archive(&self, name: &str, version: &str, expected: &str) -> Result<Vec<u8>> {
         let url = self.registry.archive_url(name, version);
         let bytes = self
-            .fetcher
-            .get_optional(&url)?
+            .http
+            .get_optional(&url, ARCHIVE_RESPONSE_LIMIT)?
             .ok_or_else(|| Error::ArchiveNotFound {
                 name: name.to_owned(),
                 version: version.to_owned(),
@@ -64,7 +65,9 @@ impl CcpkgClient {
     /// Publish a package version to the registry, authenticated by `token`.
     pub fn publish(&self, token: &str, request: &PublishRequest) -> Result<()> {
         let body = serde_json::to_vec(request).expect("a publish request serializes");
-        self.fetcher.put(&self.registry.publish_url(), token, body)
+        self.http
+            .put_with_token(&self.registry.publish_url(), token, &body)?;
+        Ok(())
     }
 
     /// Resolve a set of `(package, requirement)` roots to exact versions.

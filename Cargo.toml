@@ -13,11 +13,13 @@ publish = false
 unsafe_code = "forbid"
 
 [workspace.dependencies]
-anyhow = "1.0.102"
+anyhow = "1.0.103"
+base64 = "0.23.1"
 ccpm-backend = { version = "0.1.0", path = "rust/crates/ccpm-backend" }
 ccpm-build = { version = "0.1.0", path = "rust/crates/ccpm-build" }
 ccpm-ccpkg = { version = "0.1.0", path = "rust/providers/ccpkg" }
 ccpm-core = { version = "0.1.0", path = "rust/crates/ccpm-core" }
+ccpm-http = { version = "0.1.0", path = "rust/crates/ccpm-http" }
 ccpm-manifest = { version = "0.1.0", path = "rust/crates/ccpm-manifest" }
 ccpm-pacman = { version = "0.1.0", path = "rust/providers/pacman" }
 ccpm-plugin = { version = "0.1.0", path = "rust/crates/ccpm-plugin" }
@@ -33,7 +35,8 @@ home = "0.5.9"
 rayon = "1.12.0"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
 tar = "0.4.45"
 tempfile = "3.27.0"
 thiserror = "2.0.18"

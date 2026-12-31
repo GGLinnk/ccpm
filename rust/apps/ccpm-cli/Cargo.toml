@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
-base64 = "0.22"
+base64.workspace = true
 ccpm-backend.workspace = true
 ccpm-build.workspace = true
 ccpm-ccpkg.workspace = true

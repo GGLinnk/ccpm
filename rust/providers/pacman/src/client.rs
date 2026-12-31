@@ -1,8 +1,9 @@
 //! The pacman repository client façade.
 
+use ccpm_http::{ARCHIVE_RESPONSE_LIMIT, HttpClient};
+
 use crate::db::{PackageDesc, SyncDb};
 use crate::error::Result;
-use crate::http::HttpFetcher;
 use crate::install::{self, InstallLedger, InstallResult};
 use crate::prefix::InstallPrefix;
 use crate::repository::Repository;
@@ -18,7 +19,7 @@ use crate::resolve::{self, ResolutionPlan, ResolveRequest};
 pub struct PacmanClient {
     repositories: Vec<Repository>,
     prefix: InstallPrefix,
-    fetcher: HttpFetcher,
+    http: HttpClient,
     index: SyncDb,
 }
 
@@ -30,7 +31,7 @@ impl PacmanClient {
         PacmanClient {
             repositories,
             prefix,
-            fetcher: HttpFetcher::new(),
+            http: HttpClient::new(),
             index: SyncDb::default(),
         }
     }
@@ -39,7 +40,9 @@ impl PacmanClient {
     pub fn refresh(&mut self) -> Result<()> {
         let mut index = SyncDb::default();
         for repository in &self.repositories {
-            let bytes = self.fetcher.get_bytes(&repository.db_url())?;
+            let bytes = self
+                .http
+                .get(&repository.db_url(), ARCHIVE_RESPONSE_LIMIT)?;
             index.merge(SyncDb::from_db_bytes(&bytes, repository.name())?);
         }
         self.index = index;
@@ -68,7 +71,7 @@ impl PacmanClient {
 
     /// Download a package archive by file name, trying each repository.
     pub fn download_archive(&self, file_name: &str) -> Result<Vec<u8>> {
-        install::fetch_package(&self.fetcher, &self.repositories, file_name)
+        install::fetch_package(&self.http, &self.repositories, file_name)
     }
 
     /// Resolve a request, then download, verify, and extract every package.
@@ -76,7 +79,7 @@ impl PacmanClient {
         let plan = self.resolve(request)?;
         let mut ledger = InstallLedger::load(&self.prefix)?;
         install::install(
-            &self.fetcher,
+            &self.http,
             &self.repositories,
             &plan,
             &self.prefix,
