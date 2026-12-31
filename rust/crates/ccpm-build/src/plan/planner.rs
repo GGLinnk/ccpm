@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::{AppMetadata, CompileLanguage, CompileUnit, LinkSpec, PackageRequest};
-use ccpm_core::Profile;
+use ccpm_core::{Profile, feature_define};
 use ccpm_manifest::{BuildConfig, Dependency, MergeMode, Package, PathDependency};
 use ccpm_workspace::LoadedPackage;
 
@@ -20,6 +20,8 @@ pub(crate) struct Planner<'a> {
     /// Toolchain and profile flags applied to every unit (arch, `-O`, `-g`, `-flto`).
     base_flags: Vec<String>,
     /// Defines announcing the target and backend (`CCPM_TARGET_*`, `CCPM_BACKEND_*`).
+    ///
+    /// Each package adds those of its own active features to them.
     target_backend_defines: Vec<String>,
     spellings: DirectorySpellings,
     graph: BuildGraph,
@@ -38,6 +40,8 @@ struct Libraries {
 
 /// A library whose sources the application compiles.
 struct MergedLibrary {
+    /// The library package, whose active features its sources see.
+    name: String,
     /// The library's own exports, then those of the packages it depends on.
     include_dirs: Vec<PathBuf>,
     sources: Vec<SourceFile>,
@@ -86,6 +90,7 @@ impl<'a> Planner<'a> {
             &declared,
             library.root(),
             self.settings.target,
+            self.settings.features,
             &mut self.spellings,
         )?;
         self.add_libraries(&dependencies)?;
@@ -105,12 +110,16 @@ impl<'a> Planner<'a> {
         application: &LoadedPackage,
     ) -> Result<PackageRequest> {
         let package = application.package();
-        let manifest = application.manifest();
         let root = application.root();
+        let declared = self
+            .settings
+            .features
+            .dependencies_of(application.manifest(), self.settings.target);
         let dependencies = PathDependencies::walk(
-            &manifest.dependencies_for(self.settings.target),
+            &declared,
             root,
             self.settings.target,
+            self.settings.features,
             &mut self.spellings,
         )?;
         let exported = dependencies.include_dirs();
@@ -126,15 +135,24 @@ impl<'a> Planner<'a> {
         let sources = discover_app_sources(&package.build, root)?;
         // Include order: the application's own, then the libraries' exports, then the system's.
         let include_dirs = [own_dirs.as_slice(), &exported, &system_dirs].concat();
-        let mut objects =
-            self.add_compiles(&package.name, &package.build, &sources, &include_dirs)?;
+        let defines = self.defines_of(&package.name, &package.build);
+        let mut objects = self.add_compiles(
+            &package.name,
+            &package.build,
+            &defines,
+            &sources,
+            &include_dirs,
+        )?;
         let mut link_with_cxx = libraries.needs_cxx_link || holds_cxx(&sources);
         // A merged library takes the application's settings and searches its own headers first.
+        // The features its sources see are its own.
         for library in libraries.merged {
             let include_dirs = [library.include_dirs.as_slice(), &own_dirs, &system_dirs].concat();
+            let defines = self.defines_of(&library.name, &package.build);
             objects.extend(self.add_compiles(
                 &package.name,
                 &package.build,
+                &defines,
                 &library.sources,
                 &include_dirs,
             )?);
@@ -145,8 +163,7 @@ impl<'a> Planner<'a> {
         let executable = self.settings.layout.elf(&package.name);
         // The application's names, then each library's, users before what they depend on.
         // A name repeats for each package declaring it, which keeps every package's own order.
-        let mut registry_links =
-            registry_link_names(&manifest.dependencies_for(self.settings.target));
+        let mut registry_links = registry_link_names(&declared);
         for &index in &dependencies.link_order {
             registry_links.extend(registry_link_names(&dependencies.packages[index].declared));
         }
@@ -181,6 +198,7 @@ impl<'a> Planner<'a> {
                 && library.merge == MergeMode::Source
             {
                 libraries.merged.push(MergedLibrary {
+                    name: dependency.package.name.clone(),
                     include_dirs: dependencies.include_dirs_for(index),
                     sources: collect_sources(&library.sources, &dependency.directory)?,
                 });
@@ -200,8 +218,14 @@ impl<'a> Planner<'a> {
             // The consumer's own include directories stay private to the consumer.
             let mut include_dirs = dependencies.include_dirs_for(index);
             include_dirs.extend(self.settings.toolchain.system_include_dirs());
-            let objects =
-                self.add_compiles(&package.name, &package.build, &sources, &include_dirs)?;
+            let defines = self.defines_of(&package.name, &package.build);
+            let objects = self.add_compiles(
+                &package.name,
+                &package.build,
+                &defines,
+                &sources,
+                &include_dirs,
+            )?;
             let archive = self.settings.layout.archive_for(&package.name);
             self.add(
                 &package.name,
@@ -216,20 +240,34 @@ impl<'a> Planner<'a> {
         Ok(libraries)
     }
 
+    /// The defines of the sources of `package`, compiled with the settings `build`.
+    ///
+    /// The toolchain's and the build's, the target's and backend's, then one for each active feature.
+    fn defines_of(&self, package: &str, build: &BuildConfig) -> Vec<String> {
+        let mut defines = flags::all_defines(build, self.settings.toolchain);
+        defines.extend(self.target_backend_defines.iter().cloned());
+        defines.extend(
+            self.settings
+                .features
+                .features_of(package)
+                .map(feature_define),
+        );
+        defines
+    }
+
     /// Add the compile of each source of a package, returning the objects.
     ///
-    /// Language flags and defines come from the package's own build config, over the shared ones.
+    /// Language flags come from the package's own build config.
     fn add_compiles(
         &mut self,
         package_name: &str,
         build: &BuildConfig,
+        defines: &[String],
         sources: &[SourceFile],
         include_dirs: &[PathBuf],
     ) -> Result<Vec<PathBuf>> {
         let cxx_flags = flags::cxx_only_flags(build);
         let c_flags = flags::c_only_flags(build);
-        let mut defines = flags::all_defines(build, self.settings.toolchain);
-        defines.extend(self.target_backend_defines.iter().cloned());
 
         let mut objects = Vec::with_capacity(sources.len());
         for source in sources {
@@ -247,7 +285,7 @@ impl<'a> Planner<'a> {
                     object,
                     language: source.language,
                     include_dirs: include_dirs.to_vec(),
-                    defines: defines.clone(),
+                    defines: defines.to_vec(),
                     flags: unit_flags,
                 }),
             )?;
@@ -382,6 +420,7 @@ mod tests {
 
     use ccpm_core::{BackendKind, Target};
     use ccpm_manifest::ProfileConfig;
+    use ccpm_resolver::ActiveFeatures;
     use tempfile::TempDir;
 
     use super::*;
@@ -429,6 +468,7 @@ mod tests {
         let target = Target::new("switch").unwrap();
         let layout = BuildLayout::new(root, &target, Profile::Dev);
         let profile_config = ProfileConfig::default();
+        let features = ActiveFeatures::default();
         let mut planner = Planner::new(PlanSettings {
             target: &target,
             profile: Profile::Dev,
@@ -436,6 +476,7 @@ mod tests {
             toolchain: &StubToolchain,
             backend: BackendKind::native(),
             layout: &layout,
+            features: &features,
         });
         for application in applications {
             let loaded = LoadedPackage::discover(&root.join(application)).unwrap();

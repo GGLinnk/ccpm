@@ -13,8 +13,8 @@ mod plan;
 
 pub use error::{Error, Result};
 pub use lock::{
-    LockOutcome, LockRequest, LockTarget, LockWrite, LockedVersions, lock_project, read_lockfile,
-    resolve_project,
+    LockOutcome, LockRequest, LockTarget, LockWrite, LockedVersions, feature_roots, lock_project,
+    read_lockfile, resolve_project,
 };
 pub use orchestrate::{BuildReport, BuildRequest, BuiltPackage, Replacement, TargetBuild, build};
 pub use plan::BuildLayout;

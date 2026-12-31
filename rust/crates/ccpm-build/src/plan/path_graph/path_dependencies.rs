@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ccpm_core::Target;
 use ccpm_manifest::{Dependency, MANIFEST_FILE_NAME, Manifest};
+use ccpm_resolver::ActiveFeatures;
 
 use crate::error::{Error, Result};
 use crate::plan::path_graph::{DirectorySpellings, PathPackage};
@@ -21,14 +22,17 @@ impl PathDependencies {
     /// Every path dependency among `declared`, transitively, each package name once.
     ///
     /// `manifest_dir` is that of the manifest declaring them.
+    /// A package reached takes the dependencies `active` builds of it.
     pub(in crate::plan) fn walk(
         declared: &BTreeMap<String, Dependency>,
         manifest_dir: &Path,
         target: &Target,
+        active: &ActiveFeatures,
         spellings: &mut DirectorySpellings,
     ) -> Result<Self> {
         let mut walk = PathWalk {
             target,
+            active,
             spellings,
             visited: BTreeMap::new(),
             packages: Vec::new(),
@@ -97,9 +101,10 @@ pub(crate) fn path_directories(
     declared: &BTreeMap<String, Dependency>,
     manifest_dir: &Path,
     target: &Target,
+    active: &ActiveFeatures,
 ) -> Result<BTreeMap<String, PathBuf>> {
     let mut spellings = DirectorySpellings::default();
-    let walked = PathDependencies::walk(declared, manifest_dir, target, &mut spellings)?;
+    let walked = PathDependencies::walk(declared, manifest_dir, target, active, &mut spellings)?;
     Ok(walked
         .packages
         .into_iter()
@@ -110,6 +115,7 @@ pub(crate) fn path_directories(
 /// The state of one walk over a consumer's path dependencies.
 struct PathWalk<'a> {
     target: &'a Target,
+    active: &'a ActiveFeatures,
     spellings: &'a mut DirectorySpellings,
     /// Package name to index into `packages`.
     visited: BTreeMap<String, usize>,
@@ -151,7 +157,9 @@ impl PathWalk<'_> {
             })?;
             let index = self.packages.len();
             self.visited.insert(package.name.clone(), index);
-            let declared = dependency_manifest.dependencies_for(self.target);
+            let declared = self
+                .active
+                .dependencies_of(&dependency_manifest, self.target);
             // The package takes its index before what it declares takes theirs.
             self.packages.push(PathPackage {
                 package,
@@ -202,7 +210,13 @@ mod tests {
         let consumer = Manifest::from_toml_str(&format!("[dependencies]\n{table}")).unwrap();
         let mut spellings = DirectorySpellings::default();
         let switch = Target::new("switch").unwrap();
-        PathDependencies::walk(&consumer.dependencies, root, &switch, &mut spellings)
+        PathDependencies::walk(
+            &consumer.dependencies,
+            root,
+            &switch,
+            &ActiveFeatures::default(),
+            &mut spellings,
+        )
     }
 
     #[test]

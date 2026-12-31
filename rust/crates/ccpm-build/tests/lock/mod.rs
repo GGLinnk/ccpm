@@ -49,6 +49,7 @@ fn lock(
         .map(|&(target, packages)| LockTarget {
             target: Target::new(target).unwrap(),
             packages,
+            needed: None,
         })
         .collect();
     lock_project(&LockRequest {

@@ -6,16 +6,20 @@ use std::path::{Component, Path};
 use ccpm_backend::PackageBackend;
 use ccpm_core::{BackendKind, Target};
 use ccpm_manifest::{Dependency, LockedSource, Lockfile, Manifest, PathDependency};
+use ccpm_resolver::{ActiveFeatures, FeatureRequest, GraphFeatures, activate};
 use ccpm_workspace::{LoadedPackage, Project};
 
 use crate::error::Result;
+use crate::lock::feature_roots;
 use crate::plan::path_directories;
 
 /// Resolve what a project depends on for one target, through one backend.
 ///
 /// A workspace resolves every member the backend builds for the target, whatever is selected.
 /// Its members are listed in the lockfile, and its paths are relative to its root.
-/// What `held` locks is kept, as [`ccpm_resolver::resolve`] does.
+/// Every feature of those members is in the graph, so the lockfile holds for any of them.
+/// What `held` locks is kept, as [`ccpm_resolver::resolve`] does,
+/// which `needed` says what has to be available of.
 ///
 /// # Errors
 ///
@@ -25,13 +29,25 @@ pub fn resolve_project(
     target: &Target,
     package_backend: &dyn PackageBackend,
     held: &Lockfile,
+    needed: Option<&ActiveFeatures>,
 ) -> Result<Lockfile> {
     walk_project(
         project,
         target,
         &package_backend.kind(),
-        |manifest, directory| {
-            ccpm_resolver::resolve(manifest, directory, target, package_backend, held)
+        |manifest, directory, locked| {
+            let features = GraphFeatures {
+                locked: Some(locked),
+                needed,
+            };
+            ccpm_resolver::resolve(
+                manifest,
+                directory,
+                target,
+                package_backend,
+                held,
+                &features,
+            )
         },
     )
 }
@@ -43,28 +59,32 @@ pub(super) fn recorded_graph(
     backend: &BackendKind,
     held: &Lockfile,
 ) -> Result<Lockfile> {
-    walk_project(project, target, backend, |manifest, directory| {
-        ccpm_resolver::resolve_from_lock(manifest, directory, target, held)
+    walk_project(project, target, backend, |manifest, directory, locked| {
+        ccpm_resolver::resolve_from_lock(manifest, directory, target, held, Some(locked))
     })
 }
 
 /// Walk from what `backend` builds of a project for `target`, spelling paths from its root.
+///
+/// The walk is given the activation of every feature of what it starts from.
 fn walk_project(
     project: &Project,
     target: &Target,
     backend: &BackendKind,
-    walk: impl FnOnce(&Manifest, &Path) -> ccpm_resolver::Result<Lockfile>,
+    walk: impl FnOnce(&Manifest, &Path, &ActiveFeatures) -> ccpm_resolver::Result<Lockfile>,
 ) -> Result<Lockfile> {
+    let built = built_by(project, target, backend);
+    let locked = activate(&feature_roots(&built), target, &FeatureRequest::all())?;
     if project.workspace().is_none() {
         let package = &project.members()[0];
-        return Ok(walk(package.manifest(), package.root())?);
+        return Ok(walk(package.manifest(), package.root(), &locked)?);
     }
     let members = Manifest {
-        dependencies: members_of(project, target, backend),
+        dependencies: as_dependencies(&built),
         ..Manifest::default()
     };
-    let mut lockfile = walk(&members, project.root())?;
-    let directories = path_directories(&members.dependencies, project.root(), target)?;
+    let mut lockfile = walk(&members, project.root(), &locked)?;
+    let directories = path_directories(&members.dependencies, project.root(), target, &locked)?;
     for locked in &mut lockfile.packages {
         if let LockedSource::Path { path } = &mut locked.source
             && let Some(directory) = directories.get(&locked.name)
@@ -75,21 +95,29 @@ fn walk_project(
     Ok(lockfile)
 }
 
-/// Each member `backend` builds for `target`, as a dependency on its directory.
+/// Each member `backend` builds for `target`, a lone package being built by any.
 ///
 /// A member with no `[targets]` is built by whichever backend builds its consumers.
-fn members_of(
-    project: &Project,
+fn built_by<'a>(
+    project: &'a Project,
     target: &Target,
     backend: &BackendKind,
-) -> BTreeMap<String, Dependency> {
-    let built = |member: &&LoadedPackage| {
-        member.targets().is_empty() || member.backend_for(target, Some(backend)).is_some()
-    };
+) -> Vec<&'a LoadedPackage> {
+    let lone = project.workspace().is_none();
     project
         .members()
         .iter()
-        .filter(built)
+        .filter(|member| {
+            lone || member.targets().is_empty()
+                || member.backend_for(target, Some(backend)).is_some()
+        })
+        .collect()
+}
+
+/// Each of these members as a dependency on its directory.
+fn as_dependencies(members: &[&LoadedPackage]) -> BTreeMap<String, Dependency> {
+    members
+        .iter()
         .map(|member| {
             let dependency = Dependency::Path(PathDependency::new(member.root()));
             (member.name().to_owned(), dependency)

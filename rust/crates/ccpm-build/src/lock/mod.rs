@@ -1,6 +1,7 @@
 //! The one lockfile of a project: what it records, and when it changes.
 
 mod constants;
+mod feature_roots;
 mod lock_outcome;
 mod lock_request;
 mod lock_target;
@@ -12,6 +13,7 @@ mod project_lock;
 mod retention;
 mod stored;
 
+pub use feature_roots::feature_roots;
 pub use lock_outcome::LockOutcome;
 pub use lock_request::LockRequest;
 pub use lock_target::LockTarget;

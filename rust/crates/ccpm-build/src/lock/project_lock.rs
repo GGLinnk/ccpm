@@ -35,7 +35,7 @@ pub fn lock_project(request: &LockRequest<'_>) -> Result<LockOutcome> {
     let resolutions: Vec<Lockfile> = request
         .targets
         .iter()
-        .map(|build| resolve_project(project, &build.target, build.packages, held))
+        .map(|build| resolve_project(project, &build.target, build.packages, held, build.needed))
         .collect::<Result<_>>()?;
     let live = merge_lockfiles(resolutions.iter().cloned());
     let resolved = request

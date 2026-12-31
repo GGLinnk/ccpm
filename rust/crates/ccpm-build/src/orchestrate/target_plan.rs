@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use ccpm_backend::PackageRequest;
 use ccpm_core::{Profile, Target};
 use ccpm_manifest::{PackageKind, ProfileConfig};
+use ccpm_resolver::ActiveFeatures;
 use ccpm_workspace::Project;
 
 use crate::error::{Error, Result};
@@ -31,12 +32,14 @@ enum PlannedPackage {
 }
 
 impl<'a> TargetPlan<'a> {
-    /// Plan the packages of `build` into the `target` directory of the project.
+    /// Plan the packages of `build` into the `target` directory of the project,
+    /// with the features `features` activates.
     pub(super) fn new(
         project: &Project,
         profile: Profile,
         profile_config: &ProfileConfig,
         build: &'a TargetBuild<'a>,
+        features: &ActiveFeatures,
     ) -> Result<Self> {
         let target = build.toolchain.target();
         let layout = BuildLayout::new(project.root(), &target, profile);
@@ -47,6 +50,7 @@ impl<'a> TargetPlan<'a> {
             toolchain: build.toolchain,
             backend: build.backends.build().kind(),
             layout: &layout,
+            features,
         });
         planner.spell_as(project.members().iter().map(|member| member.root()))?;
         let mut outputs = Vec::with_capacity(build.packages.len());

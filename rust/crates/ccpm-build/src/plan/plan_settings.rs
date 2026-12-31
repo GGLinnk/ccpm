@@ -2,6 +2,7 @@
 
 use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_manifest::ProfileConfig;
+use ccpm_resolver::ActiveFeatures;
 use ccpm_toolchain::Toolchain;
 
 use crate::plan::BuildLayout;
@@ -20,4 +21,6 @@ pub(crate) struct PlanSettings<'a> {
     pub backend: BackendKind,
     /// The one directory every output goes to.
     pub layout: &'a BuildLayout,
+    /// The features and optional dependencies the build activates.
+    pub features: &'a ActiveFeatures,
 }

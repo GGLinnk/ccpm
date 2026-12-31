@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use ccpm_backend::BackendSet;
 use ccpm_build::{BuildReport, BuildRequest, Error, LockWrite, TargetBuild, build};
 use ccpm_core::{BackendKind, Profile};
+use ccpm_resolver::FeatureRequest;
 use ccpm_workspace::{Project as Workspace, Selection};
 use tempfile::TempDir;
 
@@ -27,6 +28,8 @@ pub struct Project {
     /// The version the package source offers.
     offered: Mutex<String>,
     lock_write: Mutex<LockWrite>,
+    /// The features the builds ask for.
+    asked: Mutex<FeatureRequest>,
     installed: Installed,
     replaced: Mutex<Vec<String>>,
 }
@@ -41,6 +44,7 @@ impl Project {
             reported: Mutex::default(),
             offered: Mutex::new(FIRST_VERSION.to_owned()),
             lock_write: Mutex::new(LockWrite::Allowed),
+            asked: Mutex::default(),
             installed: Installed::default(),
             replaced: Mutex::default(),
         }
@@ -101,6 +105,12 @@ impl Project {
     /// Let every following build change the lockfile, or refuse it.
     pub fn set_lock_write(&self, write: LockWrite) {
         *self.lock_write.lock().unwrap() = write;
+    }
+
+    /// Make every following build ask for these features, the default ones among them.
+    pub fn ask(&self, features: &[&str]) {
+        let features: Vec<String> = features.iter().map(|&name| name.to_owned()).collect();
+        *self.asked.lock().unwrap() = FeatureRequest::new(&features, false, true).unwrap();
     }
 
     /// Make the installed packages be these, each with its version.
@@ -221,6 +231,7 @@ impl Project {
             project,
             profile: Profile::Dev,
             targets,
+            features: &self.asked.lock().unwrap(),
             lock_write: *self.lock_write.lock().unwrap(),
             on_replacement: &|replacement| {
                 self.replaced.lock().unwrap().push(replacement.to_string());
