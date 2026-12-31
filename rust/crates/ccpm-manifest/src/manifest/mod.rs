@@ -32,7 +32,7 @@ use std::path::Path;
 use ccpm_core::{Profile, Target};
 use serde::{Deserialize, Serialize};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::{toml_io, validate};
 
 /// A parsed `ccpm.toml` manifest.
@@ -74,9 +74,15 @@ impl Manifest {
         toml_io::parse_str(text)
     }
 
-    /// Read and parse a manifest from a file.
+    /// Read a manifest file, parse it and check it against the schema invariants.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
-        toml_io::read_file(path.as_ref())
+        let path = path.as_ref();
+        let manifest: Self = toml_io::read_file(path)?;
+        validate::validate(&manifest).map_err(|source| Error::InvalidFile {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        Ok(manifest)
     }
 
     /// Serialize the manifest to TOML text.

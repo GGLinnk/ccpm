@@ -1,8 +1,12 @@
 //! Manifest schema validation.
 
+mod constants;
+mod package_name;
+
 use std::collections::BTreeMap;
 
 use crate::manifest::{Dependency, Manifest, PackageKind, Targets};
+use crate::validate::package_name::check_package_name;
 
 /// A manifest schema violation.
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +19,49 @@ pub enum ValidationError {
     /// A package was declared with an empty name.
     #[error("package name must not be empty")]
     EmptyPackageName,
+
+    /// A package name is `.` or `..`, which names a directory already there.
+    #[error("package name {name:?} refers to a directory")]
+    PackageNameIsDirectoryReference {
+        /// The offending package name.
+        name: String,
+    },
+
+    /// A package name holds a path separator or a character no file name may hold.
+    #[error("package name {name:?} holds {character:?}, which a file name cannot")]
+    PackageNameForbiddenCharacter {
+        /// The offending package name.
+        name: String,
+        /// The first character refused.
+        character: char,
+    },
+
+    /// A package name ends with a dot or a space.
+    #[error("package name {name:?} ends with a dot or a space, which Windows drops")]
+    PackageNameTrailingDotOrSpace {
+        /// The offending package name.
+        name: String,
+    },
+
+    /// A package name stands for a Windows device.
+    #[error("package name {name:?} stands for the Windows device {device}")]
+    PackageNameIsDevice {
+        /// The offending package name.
+        name: String,
+        /// The device the name stands for.
+        device: &'static str,
+    },
+
+    /// A package name is too long to name the files made from it.
+    #[error("package name {name:?} is {bytes} bytes long, over the limit of {maximum}")]
+    PackageNameTooLong {
+        /// The offending package name.
+        name: String,
+        /// The length of the name in bytes.
+        bytes: usize,
+        /// The longest name accepted, in bytes.
+        maximum: usize,
+    },
 
     /// A package is `kind = \"lib\"` but carries no `[lib]` section.
     #[error("package {name:?} has kind \"lib\" but declares no [lib] section")]
@@ -45,8 +92,9 @@ pub enum ValidationError {
     #[error("more than one target is flagged default; at most one may be")]
     MultipleDefaultTargets,
 
-    /// A standard was set on the wrong language field, e.g. a C standard
-    /// under `cxx-std` or a C++ standard under `c-std`.
+    /// A standard was set on the wrong language field.
+    ///
+    /// A C standard under `cxx-std`, or a C++ standard under `c-std`.
     #[error("{field} must name a {expected} standard, but {value:?} is a {actual} standard")]
     StandardLanguageMismatch {
         /// The manifest field that was set.
@@ -67,9 +115,7 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
     }
 
     if let Some(package) = &manifest.package {
-        if package.name.trim().is_empty() {
-            return Err(ValidationError::EmptyPackageName);
-        }
+        check_package_name(&package.name)?;
         match package.kind {
             PackageKind::Lib if manifest.lib.is_none() => {
                 return Err(ValidationError::LibWithoutLibSection {
@@ -81,7 +127,7 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
                     name: package.name.clone(),
                 });
             }
-            _ => {}
+            PackageKind::Lib | PackageKind::App => {}
         }
 
         if let Some(standard) = package.build.cxx_std

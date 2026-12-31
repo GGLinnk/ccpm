@@ -4,8 +4,7 @@ use std::path::PathBuf;
 
 use crate::validate::ValidationError;
 
-/// An error produced while reading, parsing, serializing, or validating a
-/// manifest or lockfile.
+/// An error produced while reading, parsing, serializing, or validating a manifest or lockfile.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -56,6 +55,16 @@ pub enum Error {
     /// A parsed manifest violated a schema invariant.
     #[error(transparent)]
     Validation(#[from] ValidationError),
+
+    /// A manifest file violates a schema invariant.
+    #[error("{path} is not a valid manifest")]
+    InvalidFile {
+        /// The manifest that was read.
+        path: PathBuf,
+        /// The invariant it violates.
+        #[source]
+        source: ValidationError,
+    },
 }
 
 /// Result alias for fallible ccpm-manifest operations.
