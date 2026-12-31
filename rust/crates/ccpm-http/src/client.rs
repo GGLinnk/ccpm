@@ -99,6 +99,7 @@ impl HttpClient {
     /// Send `body` to `url` in a `PUT` request authenticated by the bearer `token`.
     ///
     /// No redirect is followed: the write reaches `url` or fails.
+    /// The server is asked before the body is sent, so that a refusal arrives without it.
     ///
     /// # Errors
     ///
@@ -113,6 +114,7 @@ impl HttpClient {
             .http_status_as_error(false)
             .build()
             .header("Authorization", format!("Bearer {token}"))
+            .header("Expect", "100-continue")
             .send(body)
             .map_err(|error| HttpError::of_request(url, error))?;
         let status = response.status();
@@ -226,13 +228,8 @@ mod tests {
         })
     }
 
-    /// A TLS server of `version` handing each connection, in turn, to the next of `answers`.
-    ///
-    /// Each request it reads is sent to the receiver.
-    fn serve_version(
-        version: &'static SupportedProtocolVersion,
-        answers: Vec<Answer>,
-    ) -> (String, Receiver<String>) {
+    /// The configuration of a TLS server of `version` with the test certificate.
+    fn server_config(version: &'static SupportedProtocolVersion) -> Arc<ServerConfig> {
         let config = ServerConfig::builder_with_provider(Arc::new(rustls_rustcrypto::provider()))
             .with_protocol_versions(&[version])
             .unwrap()
@@ -242,7 +239,17 @@ mod tests {
                 PrivateKeyDer::from_pem_slice(LEAF_KEY).unwrap(),
             )
             .unwrap();
-        let config = Arc::new(config);
+        Arc::new(config)
+    }
+
+    /// A TLS server of `version` handing each connection, in turn, to the next of `answers`.
+    ///
+    /// Each request it reads is sent to the receiver.
+    fn serve_version(
+        version: &'static SupportedProtocolVersion,
+        answers: Vec<Answer>,
+    ) -> (String, Receiver<String>) {
+        let config = server_config(version);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
             "https://localhost:{}/file",
@@ -256,7 +263,12 @@ mod tests {
                 let mut stream = StreamOwned::new(connection, socket);
                 let mut request = Vec::new();
                 let mut chunk = [0_u8; 1024];
+                let mut invited = false;
                 while !is_complete(&request) {
+                    if !invited && asks_first(&request) {
+                        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+                        invited = true;
+                    }
                     let read = stream.read(&mut chunk).unwrap();
                     if read == 0 {
                         break;
@@ -272,6 +284,13 @@ mod tests {
 
     fn serve(answers: Vec<Answer>) -> (String, Receiver<String>) {
         serve_version(&TLS13, answers)
+    }
+
+    /// Whether the headers of a request have arrived and ask before its body is sent.
+    fn asks_first(request: &[u8]) -> bool {
+        let text = String::from_utf8_lossy(request).to_ascii_lowercase();
+        text.split_once("\r\n\r\n")
+            .is_some_and(|(headers, _)| headers.contains("\r\nexpect: 100-continue"))
     }
 
     /// Whether the headers and the declared body of a request have arrived.
@@ -465,6 +484,53 @@ mod tests {
             "{request}",
         );
         assert!(request.ends_with("payload"), "{request}");
+    }
+
+    #[test]
+    fn a_write_refused_before_its_body_sends_none_of_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "https://localhost:{}/file",
+            listener.local_addr().unwrap().port()
+        );
+        let config = server_config(&TLS13);
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            let connection = ServerConnection::new(config).unwrap();
+            let mut stream = StreamOwned::new(connection, socket);
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !String::from_utf8_lossy(&request).contains("\r\n\r\n") {
+                let read = stream.read(&mut chunk).unwrap();
+                request.extend_from_slice(&chunk[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 6\r\n\r\ndenied")
+                .unwrap();
+            stream.conn.send_close_notify();
+            stream.flush().unwrap();
+            // Whatever the client still sends, until it closes.
+            while let Ok(read) = stream.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..read]);
+            }
+            String::from_utf8_lossy(&request).into_owned()
+        });
+
+        let outcome = client().put_with_token(&url, "secret", b"payload");
+
+        assert!(
+            matches!(
+                &outcome,
+                Err(HttpError::Status { status: 401, reason: Some(reason), .. })
+                    if reason == "denied",
+            ),
+            "{outcome:?}",
+        );
+        let request = server.join().unwrap();
+        assert!(!request.contains("payload"), "{request}");
     }
 
     #[test]
