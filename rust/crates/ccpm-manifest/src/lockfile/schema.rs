@@ -4,8 +4,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::lockfile::constants::LOCKFILE_VERSION;
+use crate::lockfile::format_header::FormatHeader;
 use crate::lockfile::locked_package::LockedPackage;
 use crate::toml_io;
 
@@ -36,8 +37,24 @@ impl Lockfile {
     }
 
     /// Read and parse a lockfile from a file.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or does not parse.
+    /// [`Error::UnsupportedLockfileVersion`] when it has another format than [`LOCKFILE_VERSION`].
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
-        toml_io::read_file(path.as_ref())
+        let path = path.as_ref();
+        let text = toml_io::read_text(path)?;
+        // The format is read first: another one may hold what this one refuses.
+        let header: FormatHeader = toml_io::parse_file(&text, path)?;
+        if header.version != LOCKFILE_VERSION {
+            return Err(Error::UnsupportedLockfileVersion {
+                path: path.to_path_buf(),
+                found: header.version,
+                supported: LOCKFILE_VERSION,
+            });
+        }
+        toml_io::parse_file(&text, path)
     }
 
     /// Serialize the lockfile to TOML text.

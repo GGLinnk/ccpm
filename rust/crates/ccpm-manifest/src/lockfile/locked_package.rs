@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::lockfile::LockedSource;
 
 /// One resolved package recorded in `ccpm.lock`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LockedPackage {
     /// Resolved package name.
@@ -21,4 +21,28 @@ pub struct LockedPackage {
     pub dependencies: Vec<String>,
     /// Where the package was resolved from.
     pub source: LockedSource,
+}
+
+impl LockedPackage {
+    /// Whether `other` records the same dependency, whatever version or commit each resolved to.
+    ///
+    /// The name and the source as the manifest states it are compared.
+    pub fn is_same_dependency(&self, other: &LockedPackage) -> bool {
+        self.name == other.name
+            && match (&self.source, &other.source) {
+                (LockedSource::Registry { .. }, LockedSource::Registry { .. }) => true,
+                (
+                    LockedSource::Git { git, rev, .. },
+                    LockedSource::Git {
+                        git: other_git,
+                        rev: other_rev,
+                        ..
+                    },
+                ) => git == other_git && rev == other_rev,
+                (LockedSource::Path { path }, LockedSource::Path { path: other_path }) => {
+                    path == other_path
+                }
+                _ => false,
+            }
+    }
 }

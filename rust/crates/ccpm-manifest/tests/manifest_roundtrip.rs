@@ -160,6 +160,7 @@ fn lockfile_survives_a_serialize_round_trip() {
                 source: LockedSource::Git {
                     git: "https://github.com/GGLinnk/nxdisplaylib.git".to_owned(),
                     rev: "main".to_owned(),
+                    commit: None,
                 },
             },
         ],

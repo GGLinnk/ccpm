@@ -1,6 +1,7 @@
 //! The `ccpm.lock` lockfile schema.
 
 mod constants;
+mod format_header;
 mod locked_package;
 mod locked_source;
 mod schema;

@@ -29,6 +29,17 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// A lockfile is written in a format this build does not read.
+    #[error("{path} has the lockfile format {found}, and this ccpm reads format {supported}")]
+    UnsupportedLockfileVersion {
+        /// The lockfile that was read.
+        path: PathBuf,
+        /// The format it declares.
+        found: u32,
+        /// The format this build reads and writes.
+        supported: u32,
+    },
+
     /// The text was not valid TOML or did not match the schema.
     #[error("failed to parse TOML")]
     Parse {
@@ -37,10 +48,10 @@ pub enum Error {
         source: toml::de::Error,
     },
 
-    /// A manifest file was not valid TOML or did not match the schema.
+    /// A manifest or lockfile file was not valid TOML or did not match the schema.
     #[error("failed to parse {path}")]
     ParseFile {
-        /// The manifest that was read.
+        /// The file that was read.
         path: PathBuf,
         /// The underlying TOML parse error, boxed to keep results carrying this error small.
         #[source]
