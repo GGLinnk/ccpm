@@ -183,7 +183,7 @@ fn worker(
     }
 }
 
-/// Run one refresh, recording the attempt and -- on success -- the completion.
+/// Run one refresh, recording the attempt, and the completion when it succeeds.
 fn run_once(
     storage: &Storage,
     scratch: &Path,

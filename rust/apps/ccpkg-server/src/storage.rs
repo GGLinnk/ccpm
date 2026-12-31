@@ -82,11 +82,9 @@ impl Storage {
             .collect()
     }
 
-    /// Atomically add a new version and its archive to a package, unless a
-    /// record with that version already exists.
+    /// Atomically add a new version and its archive to a package, unless that version exists.
     ///
-    /// Serialized against every other index mutation by the registry write
-    /// lock, so concurrent publishes and mirror runs never lose a record.
+    /// The registry write lock serializes it, so concurrent publishes and mirror runs lose no record.
     pub fn add_version(&self, record: IndexRecord, archive: &[u8]) -> Result<AddOutcome> {
         let _guard = self.lock_writes();
         let mut records = self.read_index(&record.name)?;
@@ -100,8 +98,7 @@ impl Storage {
         Ok(AddOutcome::Added)
     }
 
-    /// Atomically set or clear a published version's yank flag, under the
-    /// registry write lock.
+    /// Atomically set or clear a published version's yank flag, under the registry write lock.
     pub fn set_yank(&self, name: &str, version: &str, yanked: bool) -> Result<YankOutcome> {
         let _guard = self.lock_writes();
         let mut records = self.read_index(name)?;
