@@ -40,12 +40,13 @@ pub(crate) fn write(path: &Path, record: &str) -> Result<()> {
 /// Its object is outdated, or was built from other inputs than the unit carries.
 pub(crate) fn unit_is_stale(unit: &CompileUnit) -> bool {
     is_stale(&unit.source, &unit.object)
-        || read(&unit_record(&unit.object)).as_deref() != Some(unit_inputs(unit).as_str())
+        || read(&unit_record_path(&unit.object)).as_deref() != Some(unit_inputs(unit).as_str())
 }
 
 /// The path of the record of the inputs that built an object.
-pub(crate) fn unit_record(object: &Path) -> PathBuf {
-    object.with_extension("inputs")
+pub(crate) fn unit_record_path(object: &Path) -> PathBuf {
+    // As short as the object's own extension, so a long source path gains no length.
+    object.with_extension("u")
 }
 
 /// The record text of a unit, covering every field handed to the compiler.

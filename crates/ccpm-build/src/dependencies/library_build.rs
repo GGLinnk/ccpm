@@ -7,7 +7,7 @@ use ccpm_core::Target;
 use ccpm_manifest::{Manifest, MergeMode};
 
 use crate::compile::{CompileSettings, compile_package};
-use crate::dependencies::path_graph::PathGraph;
+use crate::dependencies::path_graph::PathDependencies;
 use crate::error::Result;
 use crate::fingerprint;
 use crate::layout::{BuildLayout, create_dir};
@@ -43,9 +43,9 @@ pub(crate) fn build_dependencies(
     settings: &CompileSettings<'_>,
     layout: &BuildLayout,
 ) -> Result<LibraryBuild> {
-    let dependencies = PathGraph::walk(manifest, manifest_dir, target)?;
-    for shadowed in &dependencies.shadowed {
-        let built = &dependencies.packages[shadowed.built];
+    let graph = PathDependencies::walk(manifest, manifest_dir, target)?;
+    for shadowed in &graph.shadowed {
+        let built = &graph.packages[shadowed.built];
         tracing::warn!(
             package = %built.package.name,
             built = %built.directory.display(),
@@ -54,39 +54,40 @@ pub(crate) fn build_dependencies(
         );
     }
     let mut build = LibraryBuild {
-        include_dirs: dependencies.include_dirs(),
+        include_dirs: graph.include_dirs(),
         ..LibraryBuild::default()
     };
 
-    for package in &dependencies.packages {
-        if let Some(library) = &package.library
+    for dependency in &graph.packages {
+        if let Some(library) = &dependency.library
             && library.merge == MergeMode::Source
         {
-            let sources = collect_sources(&library.sources, &package.directory)?;
+            let sources = collect_sources(&library.sources, &dependency.directory)?;
             build.merged_sources.extend(sources);
         }
     }
 
-    for &index in &dependencies.link_order {
-        let package = &dependencies.packages[index];
-        let Some(library) = &package.library else {
+    for &index in &graph.link_order {
+        let dependency = &graph.packages[index];
+        let Some(library) = &dependency.library else {
             continue;
         };
         if library.merge == MergeMode::Source {
             continue;
         }
-        let sources = collect_sources(&library.sources, &package.directory)?;
-        let archive = layout.archive_for(&package.package.name);
+        let package = &dependency.package;
+        let sources = collect_sources(&library.sources, &dependency.directory)?;
+        let archive = layout.archive_for(&package.name);
         // The consumer's own include directories stay private to the consumer.
-        let mut include_dirs = dependencies.include_dirs_for(index);
+        let mut include_dirs = graph.include_dirs_for(index);
         include_dirs.extend(settings.toolchain.system_include_dirs());
         let compiled = compile_package(
-            &package.package.name,
+            &package.name,
             &sources,
-            &package.package.build,
+            &package.build,
             &include_dirs,
             settings,
-            &layout.dependency_object_dir(&package.package.name),
+            &layout.dependency_object_dir(&package.name),
         )?;
         build.compiled += compiled.compiled;
         build.up_to_date += compiled.up_to_date;
@@ -100,7 +101,7 @@ pub(crate) fn build_dependencies(
         {
             create_dir(&layout.deps_dir())?;
             tracing::info!(
-                package = %package.package.name,
+                package = %package.name,
                 archive = %archive.display(),
                 objects = compiled.objects.len(),
                 "archiving",

@@ -41,6 +41,25 @@ pub(super) struct ShadowedDirectory {
 }
 
 impl PathDependencies {
+    /// Every path dependency of `manifest`, transitively, each package name once.
+    pub(super) fn walk(manifest: &Manifest, manifest_dir: &Path, target: &Target) -> Result<Self> {
+        let mut walk = PathWalk {
+            target,
+            visited: BTreeMap::new(),
+            packages: Vec::new(),
+            finished: Vec::new(),
+            shadowed: Vec::new(),
+        };
+        walk.visit(manifest, manifest_dir)?;
+        // A static linker reads each archive once, so a shared package follows all of its users.
+        walk.finished.reverse();
+        Ok(PathDependencies {
+            packages: walk.packages,
+            link_order: walk.finished,
+            shadowed: walk.shadowed,
+        })
+    }
+
     /// The include directories every library exports, in walk order.
     pub(super) fn include_dirs(&self) -> Vec<PathBuf> {
         self.exports_of(0..self.packages.len())
@@ -91,8 +110,8 @@ impl PathDependencies {
     }
 }
 
-/// The walk over a consumer's path dependencies for one target.
-pub(super) struct PathGraph<'a> {
+/// The state of one walk over a consumer's path dependencies.
+struct PathWalk<'a> {
     target: &'a Target,
     /// Package name to index into `packages`.
     visited: BTreeMap<String, usize>,
@@ -102,30 +121,7 @@ pub(super) struct PathGraph<'a> {
     shadowed: Vec<ShadowedDirectory>,
 }
 
-impl<'a> PathGraph<'a> {
-    /// Every path dependency of `manifest`, transitively, each package name once.
-    pub(super) fn walk(
-        manifest: &Manifest,
-        manifest_dir: &Path,
-        target: &'a Target,
-    ) -> Result<PathDependencies> {
-        let mut graph = PathGraph {
-            target,
-            visited: BTreeMap::new(),
-            packages: Vec::new(),
-            finished: Vec::new(),
-            shadowed: Vec::new(),
-        };
-        graph.visit(manifest, manifest_dir)?;
-        // A static linker reads each archive once, so a shared package follows all of its users.
-        graph.finished.reverse();
-        Ok(PathDependencies {
-            packages: graph.packages,
-            link_order: graph.finished,
-            shadowed: graph.shadowed,
-        })
-    }
-
+impl PathWalk<'_> {
     /// Record the path dependencies of one manifest, then theirs.
     ///
     /// Returns the indices of the manifest's own path dependencies.
@@ -204,7 +200,7 @@ mod tests {
             .map(|dependency| format!("{dependency} = {{ path = \"{dependency}\" }}\n"))
             .collect();
         let consumer = Manifest::from_toml_str(&format!("[dependencies]\n{table}")).unwrap();
-        PathGraph::walk(&consumer, root, &Target::new("switch").unwrap())
+        PathDependencies::walk(&consumer, root, &Target::new("switch").unwrap())
     }
 
     #[test]

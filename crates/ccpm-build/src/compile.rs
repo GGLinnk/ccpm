@@ -112,7 +112,7 @@ pub(crate) fn compile_package(
 /// Compile one unit and record the inputs that built its object.
 fn compile_unit(unit: &CompileUnit, backend: &dyn BuildBackend) -> Result<()> {
     tracing::debug!(source = %unit.source.display(), "compiling unit");
-    let record = fingerprint::unit_record(&unit.object);
+    let record = fingerprint::unit_record_path(&unit.object);
     // An empty record matches no unit, so an interrupted compile leaves this one stale.
     fingerprint::write(&record, "")?;
     backend.compile(unit)?;
