@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use ccpm_backend::PackageBackend;
 use ccpm_core::{PacmanVersion, PacmanVersionReq, Target};
 use ccpm_manifest::{
-    Dependency, LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile, Manifest,
+    Dependency, LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile, MANIFEST_FILE_NAME,
+    Manifest,
 };
 
 use crate::error::{Error, Result, StatedRequirement};
@@ -224,7 +225,7 @@ impl Walker<'_> {
 
     /// Resolve a path dependency, reading and recursing into its manifest.
     fn resolve_path(&mut self, key: &str, directory: &Path, path: String) -> Result<String> {
-        let manifest_path = directory.join("ccpm.toml");
+        let manifest_path = directory.join(MANIFEST_FILE_NAME);
         let manifest = Manifest::from_path(&manifest_path)?;
         let package =
             manifest

@@ -7,14 +7,15 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use ccpm_core::{BackendKind, Language, Target, Version};
 use ccpm_manifest::{
-    Assets, BackendSelector, BuildConfig, Manifest, Package, PackageKind, TargetSpec, Targets,
+    Assets, BackendSelector, BuildConfig, MANIFEST_FILE_NAME, Manifest, Package, PackageKind,
+    TargetSpec, Targets,
 };
 
 use crate::constants::SOURCE_STUB;
 
 /// Write an application manifest as the `ccpm.toml` of a project directory.
 pub(crate) fn write_manifest(project_dir: &Path, manifest: &Manifest) -> Result<()> {
-    let manifest_path = project_dir.join("ccpm.toml");
+    let manifest_path = project_dir.join(MANIFEST_FILE_NAME);
     let toml = manifest.to_toml_string().context("serializing ccpm.toml")?;
     fs::write(&manifest_path, toml).with_context(|| format!("writing {}", manifest_path.display()))
 }
