@@ -535,7 +535,12 @@ mod tests {
     #[test]
     fn refuses_a_dependency_taking_the_name_of_the_package_that_uses_it() {
         let temp = TempDir::new().unwrap();
-        library(temp.path(), "outer", "gamma", "g = { path = \"../inner\" }\n");
+        library(
+            temp.path(),
+            "outer",
+            "gamma",
+            "g = { path = \"../inner\" }\n",
+        );
         library(temp.path(), "inner", "gamma", "");
 
         let result = resolve_application(temp.path(), "a = { path = \"outer\" }\n");
@@ -546,7 +551,12 @@ mod tests {
     #[test]
     fn walks_a_path_package_whose_name_a_git_dependency_takes() {
         let temp = TempDir::new().unwrap();
-        library(temp.path(), "shared", "shared", "x = { path = \"../one\" }\n");
+        library(
+            temp.path(),
+            "shared",
+            "shared",
+            "x = { path = \"../one\" }\n",
+        );
         library(temp.path(), "one", "gamma", "");
         library(temp.path(), "two", "gamma", "");
 

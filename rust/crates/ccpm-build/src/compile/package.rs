@@ -9,11 +9,11 @@ use ccpm_manifest::BuildConfig;
 use ccpm_toolchain::Toolchain;
 use rayon::prelude::*;
 
-use crate::error::{Error, Result};
-use crate::layout::{create_dir, object_path};
 use crate::compile::flags;
 use crate::compile::sources::SourceFile;
+use crate::error::{Error, Result};
 use crate::fingerprint;
+use crate::layout::{create_dir, object_path};
 
 /// The compile inputs every package of one build shares.
 pub(crate) struct CompileSettings<'a> {

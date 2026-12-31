@@ -133,6 +133,9 @@ mod tests {
             layout.object_for(Path::new("source/a/b.cpp")),
         );
         let name = one.file_name().unwrap().to_string_lossy();
-        assert!(name.starts_with("main.cpp-") && name.ends_with(".o"), "{name}");
+        assert!(
+            name.starts_with("main.cpp-") && name.ends_with(".o"),
+            "{name}"
+        );
     }
 }

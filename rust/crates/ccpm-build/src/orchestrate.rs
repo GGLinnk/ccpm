@@ -12,8 +12,8 @@ use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind}
 use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
 
-use crate::error::{Error, Result, reject_failed_units};
 use crate::compile::{flags, sources};
+use crate::error::{Error, Result, reject_failed_units};
 use crate::layout::{BuildLayout, create_dir};
 use crate::{compile, dependencies, fingerprint};
 

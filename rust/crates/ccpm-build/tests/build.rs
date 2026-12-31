@@ -96,7 +96,11 @@ fn data_project() -> Project {
 #[test]
 fn a_dependency_named_outside_its_directory_is_refused() {
     let project = demo_project();
-    project.replace("displaylib/ccpm.toml", "name = \"displaylib\"", "name = \"..\"");
+    project.replace(
+        "displaylib/ccpm.toml",
+        "name = \"displaylib\"",
+        "name = \"..\"",
+    );
 
     let error = project.build().unwrap_err();
 

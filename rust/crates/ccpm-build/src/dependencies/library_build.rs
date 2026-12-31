@@ -6,12 +6,12 @@ use ccpm_backend::CompileLanguage;
 use ccpm_core::Target;
 use ccpm_manifest::{Manifest, MergeMode};
 
+use crate::compile::sources::{SourceFile, collect_sources};
 use crate::compile::{CompileSettings, compile_package};
 use crate::dependencies::path_graph::PathDependencies;
 use crate::error::{Error, Result};
 use crate::fingerprint;
 use crate::layout::{BuildLayout, create_dir};
-use crate::compile::sources::{SourceFile, collect_sources};
 
 /// The linkable inputs contributed by a consumer's library dependencies.
 #[derive(Debug, Default)]
