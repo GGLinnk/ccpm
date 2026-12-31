@@ -76,13 +76,21 @@ ccpm run --release --host 192.168.1.42
 | `ccpm add <pkg>[@<version>]` | Add a dependency to the manifest. |
 | `ccpm remove <pkg>` | Remove a dependency. |
 | `ccpm search <query>` | Search the packages of the plugin's repositories. |
-| `ccpm update` | Re-resolve dependencies and rewrite the lockfile. |
+| `ccpm update` | Move the locked versions to what their sources offer. |
 | `ccpm publish` | Publish the current package to a ccpkg registry. |
 | `ccpm login` | Store the API token of one registry, typed at a prompt. |
 | `ccpm clean` | Remove the build output. |
 | `ccpm tree` | Print the resolved dependency tree. |
 | `ccpm toolchain` | Install or check a devkitPro toolchain. |
 | `ccpm plugin` | List, add, link, or remove plugins. |
+
+## Lockfile
+
+A build keeps the versions `ccpm.lock` records, and only `ccpm update` moves them.
+devkitPro keeps one version of each package: once it moves one, a build stops and names both versions.
+
+`--locked`, or `CCPM_LOCKED=true`, makes `build`, `run` and `update` fail rather than change the file.
+A CI uses it to hold a project to the lockfile it committed.
 
 ## Downloads
 
