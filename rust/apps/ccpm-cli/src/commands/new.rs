@@ -14,9 +14,10 @@ pub fn run(args: &NewArgs) -> Result<()> {
     if project_dir.exists() {
         bail!("{} already exists", project_dir.display());
     }
+    let manifest = scaffold::default_manifest(&args.name)?;
     fs::create_dir_all(project_dir)
         .with_context(|| format!("creating {}", project_dir.display()))?;
-    scaffold::write_manifest(project_dir, &args.name)?;
+    scaffold::write_manifest(project_dir, &manifest)?;
     scaffold::write_source_stub(project_dir)?;
     println!("Created ccpm project '{}'", args.name);
     Ok(())

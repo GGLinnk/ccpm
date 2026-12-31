@@ -27,12 +27,10 @@ int main(int argc, char** argv) {
 }
 ";
 
-/// Write a default application `ccpm.toml` into a project directory.
-pub(crate) fn write_manifest(project_dir: &Path, name: &str) -> Result<()> {
+/// Write an application manifest as the `ccpm.toml` of a project directory.
+pub(crate) fn write_manifest(project_dir: &Path, manifest: &Manifest) -> Result<()> {
     let manifest_path = project_dir.join("ccpm.toml");
-    let toml = default_manifest(name)?
-        .to_toml_string()
-        .context("serializing ccpm.toml")?;
+    let toml = manifest.to_toml_string().context("serializing ccpm.toml")?;
     fs::write(&manifest_path, toml).with_context(|| format!("writing {}", manifest_path.display()))
 }
 
@@ -49,7 +47,9 @@ pub(crate) fn write_source_stub(project_dir: &Path) -> Result<()> {
 }
 
 /// Build the default application manifest for a new project.
-fn default_manifest(name: &str) -> Result<Manifest> {
+///
+/// Refused when the manifest would not load, so a command learns it before writing anything.
+pub(crate) fn default_manifest(name: &str) -> Result<Manifest> {
     let package = Package {
         name: name.to_owned(),
         version: Version::parse("0.1.0").context("constructing the default version")?,
@@ -74,11 +74,15 @@ fn default_manifest(name: &str) -> Result<Manifest> {
         switch,
         TargetSpec::Backends(vec![BackendSelector::Name(dkpm)]),
     );
-    Ok(Manifest {
+    let manifest = Manifest {
         package: Some(package),
         targets: Targets(targets),
         ..Manifest::default()
-    })
+    };
+    manifest
+        .validate()
+        .with_context(|| format!("creating a project named {name:?}"))?;
+    Ok(manifest)
 }
 
 #[cfg(test)]
@@ -91,7 +95,7 @@ mod tests {
     #[test]
     fn writes_a_parseable_default_manifest() {
         let temp = TempDir::new().unwrap();
-        write_manifest(temp.path(), "demoapp").unwrap();
+        write_manifest(temp.path(), &default_manifest("demoapp").unwrap()).unwrap();
 
         let manifest = Manifest::from_path(temp.path().join("ccpm.toml")).unwrap();
         // The generated manifest names its target and backend explicitly, so a
@@ -107,6 +111,11 @@ mod tests {
         assert_eq!(package.name, "demoapp");
         assert_eq!(package.kind, PackageKind::App);
         assert_eq!(package.language, Language::Cpp);
+    }
+
+    #[test]
+    fn refuses_a_project_name_that_cannot_be_a_package_name() {
+        assert!(default_manifest("some|name").is_err());
     }
 
     #[test]

@@ -25,7 +25,7 @@ pub fn run(args: &InitArgs) -> Result<()> {
         })
         .context("determining the project name from the directory")?;
 
-    scaffold::write_manifest(project_dir, &name)?;
+    scaffold::write_manifest(project_dir, &scaffold::default_manifest(&name)?)?;
     scaffold::write_source_stub(project_dir)?;
     println!("Initialized ccpm project '{name}'");
     Ok(())
