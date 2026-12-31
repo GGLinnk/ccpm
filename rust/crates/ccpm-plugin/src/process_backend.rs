@@ -105,17 +105,6 @@ impl ProcessBackend {
         })
     }
 
-    /// The toolchain description the plugin reported at connection time.
-    ///
-    /// `None` when the plugin has none installed, or could not describe it.
-    /// [`ProcessBackend::require_toolchain`] tells the two apart.
-    pub fn toolchain(&self) -> Option<ToolchainDescription> {
-        match &self.inner.toolchain {
-            Ok(description) => description.clone(),
-            Err(_) => None,
-        }
-    }
-
     /// The toolchain description, for an operation that cannot do without one.
     ///
     /// # Errors
@@ -439,7 +428,7 @@ mod tests {
     fn the_toolchain_is_cached_from_the_handshake() {
         let backend = connect_fake(|_| Ok(Reply::Done));
         let toolchain = backend
-            .toolchain()
+            .require_toolchain()
             .expect("the fake plugin reports a toolchain");
         assert_eq!(toolchain.target, Target::new("switch").unwrap());
     }
