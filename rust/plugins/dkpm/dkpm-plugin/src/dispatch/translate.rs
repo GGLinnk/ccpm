@@ -2,27 +2,11 @@
 
 use std::path::PathBuf;
 
-use ccpm_backend::{BuildBackend, DebugBackend, PackageBackend, PackagingBackend};
 use ccpm_core::error_chain;
 use ccpm_plugin_protocol::{RemoteError, Reply, Request, Response};
-use ccpm_toolchain::{Toolchain, ToolchainDescription};
+use ccpm_toolchain::ToolchainDescription;
 
-/// Borrowed references to the capabilities a request can be dispatched to.
-///
-/// The package backend is always present; the toolchain-dependent capabilities
-/// are absent until a devkitPro toolchain has been installed.
-pub(crate) struct Capabilities<'a> {
-    pub(crate) package: &'a dyn PackageBackend,
-    pub(crate) toolchain: Option<ToolchainCapabilities<'a>>,
-}
-
-/// The capabilities that require an installed devkitPro toolchain.
-pub(crate) struct ToolchainCapabilities<'a> {
-    pub(crate) toolchain: &'a dyn Toolchain,
-    pub(crate) build: &'a dyn BuildBackend,
-    pub(crate) packaging: &'a dyn PackagingBackend,
-    pub(crate) debug: &'a dyn DebugBackend,
-}
+use crate::dispatch::{Capabilities, ToolchainCapabilities};
 
 /// Answer one request by calling the matching capability.
 pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Response {
@@ -139,9 +123,11 @@ mod tests {
     use std::sync::Mutex;
 
     use ccpm_backend::{
-        CompileUnit, Error, LinkSpec, PackageMeta, PackageRequest, Result as BackendResult,
+        BuildBackend, CompileUnit, DebugBackend, Error, LinkSpec, PackageBackend, PackageMeta,
+        PackageRequest, PackagingBackend, Result as BackendResult,
     };
     use ccpm_core::{BackendKind, Target};
+    use ccpm_toolchain::Toolchain;
 
     use super::*;
 
