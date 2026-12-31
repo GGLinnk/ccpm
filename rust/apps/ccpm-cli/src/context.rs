@@ -200,8 +200,8 @@ pub fn advised_on_lock(error: BuildError) -> anyhow::Error {
 
 /// Run the build pipeline against the plugins of the selected packages.
 ///
-/// A missing-packages failure is surfaced with the exact install command, so
-/// the structured error the plugin reports stays useful to the user.
+/// A missing-packages failure is surfaced with the exact install command.
+/// The structured error the plugin reports so stays useful to the user.
 pub fn run_build(
     project: &Project,
     connected: &[PluginGroup<'_>],
