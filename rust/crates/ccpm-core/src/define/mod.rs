@@ -2,4 +2,4 @@
 
 mod token;
 
-pub use token::{define_token, feature_define};
+pub use token::{define_token, feature_define, package_feature_define};
