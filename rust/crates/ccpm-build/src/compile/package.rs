@@ -35,12 +35,14 @@ pub(crate) struct Compiled {
     pub compiled: usize,
     /// How many units were already up to date.
     pub up_to_date: usize,
+    /// One failure for each unit that did not compile, which leaves its object unusable.
+    pub failures: Vec<Error>,
 }
 
 /// Compile a package's sources into objects under `object_dir`.
 ///
 /// Language flags and defines come from the package's own build config, over the shared settings.
-/// Every stale unit is attempted, and the first failure is returned once all have run.
+/// Every stale unit is attempted, and the outcome carries each one that failed.
 pub(crate) fn compile_package(
     package_name: &str,
     sources: &[SourceFile],
@@ -87,26 +89,25 @@ pub(crate) fn compile_package(
         "compiling translation units",
     );
     create_dir(object_dir)?;
-    let failures: Vec<(&CompileUnit, Error)> = stale
+    let failures = stale
         .par_iter()
         .filter_map(|unit| {
-            compile_unit(unit, settings.build_backend)
-                .err()
-                .map(|error| (*unit, error))
+            let cause = compile_unit(unit, settings.build_backend).err()?;
+            let source = unit.source.display();
+            tracing::error!(%source, error = %cause, "unit failed to compile");
+            Some(Error::UnitFailed {
+                source_file: unit.source.clone(),
+                cause: Box::new(cause),
+            })
         })
         .collect();
-    for (unit, error) in &failures {
-        tracing::error!(source = %unit.source.display(), %error, "unit failed to compile");
-    }
-    if let Some((_, error)) = failures.into_iter().next() {
-        return Err(error);
-    }
 
     let objects = units.iter().map(|unit| unit.object.clone()).collect();
     Ok(Compiled {
         objects,
         compiled,
         up_to_date,
+        failures,
     })
 }
 

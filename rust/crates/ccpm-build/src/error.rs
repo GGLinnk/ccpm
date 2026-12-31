@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use ccpm_core::error_chain;
+
 /// An error produced while orchestrating a build.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -37,6 +39,23 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    /// One source file failed to compile.
+    #[error("{source_file} failed to compile")]
+    UnitFailed {
+        /// The source file of the unit.
+        source_file: PathBuf,
+        /// What the compile failed on.
+        #[source]
+        cause: Box<Error>,
+    },
+
+    /// Several source files failed to compile.
+    #[error("{} source files failed to compile:{}", .failures.len(), listed(.failures))]
+    UnitsFailed {
+        /// One failure for each source file.
+        failures: Vec<Error>,
+    },
+
     /// Dependency resolution failed.
     #[error(transparent)]
     Resolve(#[from] ccpm_resolver::Error),
@@ -52,3 +71,19 @@ pub enum Error {
 
 /// Result alias for fallible ccpm-build operations.
 pub type Result<T> = core::result::Result<T, Error>;
+
+/// Fail with every unit that did not compile, if any.
+pub(crate) fn reject_failed_units(mut failures: Vec<Error>) -> Result<()> {
+    if failures.len() > 1 {
+        return Err(Error::UnitsFailed { failures });
+    }
+    failures.pop().map_or(Ok(()), Err)
+}
+
+/// One line for each failure, with the chain of its causes.
+fn listed(failures: &[Error]) -> String {
+    failures
+        .iter()
+        .map(|failure| format!("\n{}", error_chain(failure)))
+        .collect()
+}

@@ -8,7 +8,7 @@ use ccpm_manifest::{Manifest, MergeMode};
 
 use crate::compile::{CompileSettings, compile_package};
 use crate::dependencies::path_graph::PathDependencies;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::fingerprint;
 use crate::layout::{BuildLayout, create_dir};
 use crate::compile::sources::{SourceFile, collect_sources};
@@ -30,6 +30,8 @@ pub(crate) struct LibraryBuild {
     pub needs_cxx_link: bool,
     /// Whether this run wrote any archive.
     pub archives_rebuilt: bool,
+    /// The units that did not compile, whose libraries are not archived.
+    pub failures: Vec<Error>,
 }
 
 /// Build every library dependency of a consumer manifest for `target`.
@@ -82,6 +84,11 @@ pub(crate) fn build_dependencies(
         )?;
         build.compiled += compiled.compiled;
         build.up_to_date += compiled.up_to_date;
+        // The other libraries still compile, so one build reports every broken unit.
+        if !compiled.failures.is_empty() {
+            build.failures.extend(compiled.failures);
+            continue;
+        }
         build.needs_cxx_link |= sources
             .iter()
             .any(|source| source.language == CompileLanguage::Cpp);

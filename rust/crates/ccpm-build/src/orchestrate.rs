@@ -12,7 +12,7 @@ use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind}
 use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, reject_failed_units};
 use crate::compile::{flags, sources};
 use crate::layout::{BuildLayout, create_dir};
 use crate::{compile, dependencies, fingerprint};
@@ -93,7 +93,7 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     };
 
     // Static libraries are archived, and `merge = "source"` ones hand back their sources.
-    let library_build =
+    let mut library_build =
         dependencies::build_dependencies(manifest, app_dir, &build_target, &settings, &layout)?;
 
     // The application's own sources, plus any source-merged libraries.
@@ -119,6 +119,9 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         &settings,
         &layout.object_dir(),
     )?;
+    let mut failures = std::mem::take(&mut library_build.failures);
+    failures.extend(app.failures);
+    reject_failed_units(failures)?;
     let compiled = app.compiled + library_build.compiled;
     let up_to_date = app.up_to_date + library_build.up_to_date;
 
