@@ -13,7 +13,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -123,7 +123,7 @@ impl MirrorService {
     /// Request an immediate manual refresh, honoring the hourly cooldown.
     pub fn request_manual(&self) -> ManualOutcome {
         let now = SystemTime::now();
-        let mut state = self.state.lock().expect("mirror state lock poisoned");
+        let mut state = lock_state(&self.state);
         if state.running {
             return ManualOutcome::AlreadyRunning;
         }
@@ -144,6 +144,13 @@ impl MirrorService {
     }
 }
 
+/// Lock the state shared with the worker.
+///
+/// Each field is assigned whole, so a thread that panicked leaves a usable state.
+fn lock_state(state: &Mutex<MirrorState>) -> MutexGuard<'_, MirrorState> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Wait for the weekly deadline or a manual trigger, refresh, and repeat.
 fn worker(
     storage: Storage,
@@ -155,7 +162,7 @@ fn worker(
 ) {
     loop {
         let wait = {
-            let state = state.lock().expect("mirror state lock poisoned");
+            let state = lock_state(&state);
             next_wait(SystemTime::now(), state.last_completed, state.last_attempt)
         };
         let trigger = match signals.recv_timeout(wait) {
@@ -186,14 +193,14 @@ fn run_once(
     trigger: &str,
 ) {
     {
-        let mut state = state.lock().expect("mirror state lock poisoned");
+        let mut state = lock_state(state);
         state.running = true;
         state.last_attempt = Some(SystemTime::now());
     }
     let _span = tracing::info_span!("mirror_refresh", trigger).entered();
     tracing::info!("starting mirror refresh");
     let result = mirror::mirror(storage, scratch, decompressed_limit);
-    let mut state = state.lock().expect("mirror state lock poisoned");
+    let mut state = lock_state(state);
     state.running = false;
     match result {
         Ok(report) => {
@@ -360,6 +367,33 @@ mod tests {
         assert!(matches!(
             load_last_run(temp.path()),
             Err(LastRunError::Read(_)),
+        ));
+    }
+
+    #[test]
+    fn a_state_left_by_a_panic_still_takes_a_manual_refresh() {
+        let (trigger, _signals) = mpsc::channel();
+        let service = MirrorService {
+            state: Arc::new(Mutex::new(MirrorState {
+                last_completed: None,
+                last_attempt: None,
+                last_manual: None,
+                running: false,
+            })),
+            trigger,
+            manual_enabled: true,
+        };
+        let state = Arc::clone(&service.state);
+        let panicked = thread::spawn(move || {
+            let _guard = state.lock().unwrap();
+            panic!("a thread failing while it holds the state");
+        })
+        .join();
+        assert!(panicked.is_err());
+
+        assert!(matches!(
+            service.request_manual(),
+            ManualOutcome::Scheduled
         ));
     }
 

@@ -7,7 +7,7 @@
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ccpm_ccpkg::{IndexRecord, index_path};
 
@@ -88,10 +88,7 @@ impl Storage {
     /// Serialized against every other index mutation by the registry write
     /// lock, so concurrent publishes and mirror runs never lose a record.
     pub fn add_version(&self, record: IndexRecord, archive: &[u8]) -> Result<AddOutcome> {
-        let _guard = self
-            .write_lock
-            .lock()
-            .expect("registry write lock poisoned");
+        let _guard = self.lock_writes();
         let mut records = self.read_index(&record.name)?;
         if records.iter().any(|existing| existing.vers == record.vers) {
             return Ok(AddOutcome::AlreadyPresent);
@@ -106,10 +103,7 @@ impl Storage {
     /// Atomically set or clear a published version's yank flag, under the
     /// registry write lock.
     pub fn set_yank(&self, name: &str, version: &str, yanked: bool) -> Result<YankOutcome> {
-        let _guard = self
-            .write_lock
-            .lock()
-            .expect("registry write lock poisoned");
+        let _guard = self.lock_writes();
         let mut records = self.read_index(name)?;
         let Some(record) = records.iter_mut().find(|record| record.vers == version) else {
             return Ok(YankOutcome::NotFound);
@@ -117,6 +111,15 @@ impl Storage {
         record.yanked = yanked;
         self.write_index(name, &records)?;
         Ok(YankOutcome::Done)
+    }
+
+    /// Hold the write lock for one read-modify-write sequence.
+    ///
+    /// Every write lands by a rename and the lock holds no value, so a panic leaves nothing to repair.
+    fn lock_writes(&self) -> MutexGuard<'_, ()> {
+        self.write_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Replace a package's index file with `records`, atomically.
@@ -306,6 +309,30 @@ mod tests {
         assert!(matches!(
             storage.set_yank("switch-glm", "9.9.9", true).unwrap(),
             YankOutcome::NotFound,
+        ));
+    }
+
+    #[test]
+    fn a_writer_that_panicked_does_not_stop_the_next_ones() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        let failing = storage.clone();
+        let panicked = thread::spawn(move || {
+            let _guard = failing.write_lock.lock().unwrap();
+            panic!("a writer failing while it holds the lock");
+        })
+        .join();
+        assert!(panicked.is_err());
+
+        assert!(matches!(
+            storage
+                .add_version(record("switch-glm", "1.0.0"), b"a")
+                .unwrap(),
+            AddOutcome::Added,
+        ));
+        assert!(matches!(
+            storage.set_yank("switch-glm", "1.0.0", true).unwrap(),
+            YankOutcome::Done,
         ));
     }
 
