@@ -42,7 +42,10 @@ fn main() -> ExitCode {
     if let Err(error) = ccpm_logging::init(&cli.log_level, cli.log_format) {
         return fail(&format!("{:#}", anyhow::Error::new(error)));
     }
-    tracing::debug!(version = env!("CARGO_PKG_VERSION"), "ccpm-plugin-dkpm started");
+    tracing::debug!(
+        version = env!("CARGO_PKG_VERSION"),
+        "ccpm-plugin-dkpm started"
+    );
     let mut environment = match Environment::discover() {
         Ok(environment) => environment,
         Err(error) => return fail(&format!("{error:#}")),

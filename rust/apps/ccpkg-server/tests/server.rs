@@ -110,7 +110,6 @@ fn every_mirroring_command_takes_a_decompressed_limit() {
     }
 }
 
-
 #[test]
 #[ignore = "needs the network"]
 fn the_mirror_command_holds_the_database_to_its_limit() {

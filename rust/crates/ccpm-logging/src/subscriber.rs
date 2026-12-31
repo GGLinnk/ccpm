@@ -51,13 +51,12 @@ fn install<W>(
 where
     W: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
 {
-    let filter =
-        EnvFilter::builder()
-            .parse(directives)
-            .map_err(|source| LoggingError::Filter {
-                directives: directives.to_owned(),
-                source,
-            })?;
+    let filter = EnvFilter::builder()
+        .parse(directives)
+        .map_err(|source| LoggingError::Filter {
+            directives: directives.to_owned(),
+            source,
+        })?;
     let registry = tracing_subscriber::registry()
         .with(filter)
         .with(filter_fn(carries_no_credential));

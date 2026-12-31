@@ -61,10 +61,12 @@ fn read_start<R: Read>(reader: &mut R, prefix: &mut [u8]) -> Result<usize> {
 
 /// Fill `buffer` with bytes of a frame that has started.
 fn read_inside_frame<R: Read>(reader: &mut R, buffer: &mut [u8]) -> Result<()> {
-    reader.read_exact(buffer).map_err(|error| match error.kind() {
-        ErrorKind::UnexpectedEof => Error::Truncated,
-        _ => Error::Io(error),
-    })
+    reader
+        .read_exact(buffer)
+        .map_err(|error| match error.kind() {
+            ErrorKind::UnexpectedEof => Error::Truncated,
+            _ => Error::Io(error),
+        })
 }
 
 #[cfg(test)]

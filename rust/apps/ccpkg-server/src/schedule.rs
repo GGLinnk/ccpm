@@ -301,7 +301,10 @@ mod tests {
             manual_enabled: true,
         };
 
-        assert!(!matches!(service.request_manual(), ManualOutcome::Scheduled));
+        assert!(!matches!(
+            service.request_manual(),
+            ManualOutcome::Scheduled
+        ));
     }
 
     #[test]

@@ -166,7 +166,10 @@ fn login_refuses_a_token_on_the_command_line_without_repeating_it() {
         let printed = printed(&output);
         assert!(!output.status.success(), "{arguments:?}: {printed}");
         assert!(!printed.contains(TOKEN), "{arguments:?}: {printed}");
-        assert!(printed.contains("standard input"), "{arguments:?}: {printed}");
+        assert!(
+            printed.contains("standard input"),
+            "{arguments:?}: {printed}"
+        );
         assert!(!home.token_file().exists(), "{arguments:?}");
     }
 }
@@ -192,7 +195,10 @@ fn toolchain_status_reports_why_a_plugin_could_not_describe_its_toolchain() {
 
     let printed = printed(&output);
     assert!(!output.status.success(), "{printed}");
-    assert!(printed.contains("the toolchain database is corrupt"), "{printed}");
+    assert!(
+        printed.contains("the toolchain database is corrupt"),
+        "{printed}"
+    );
 }
 
 #[test]
@@ -224,6 +230,9 @@ fn login_stores_a_token_only_its_owner_reads() {
     let output = home.run(&["login"], &[], TOKEN);
 
     assert!(output.status.success(), "{output:?}");
-    let mode = fs::metadata(home.token_file()).unwrap().permissions().mode();
+    let mode = fs::metadata(home.token_file())
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }

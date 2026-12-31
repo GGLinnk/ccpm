@@ -43,14 +43,7 @@ mod tests {
     #[test]
     fn refuses_what_could_leave_a_directory_or_split_a_character() {
         for name in [
-            "../x",
-            "a/b",
-            "a\\b",
-            "C:x",
-            "aébc",
-            "a b",
-            "a\nb",
-            "%2e%2e",
+            "../x", "a/b", "a\\b", "C:x", "aébc", "a b", "a\nb", "%2e%2e",
         ] {
             assert!(
                 matches!(
