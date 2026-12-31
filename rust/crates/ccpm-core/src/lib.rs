@@ -3,7 +3,7 @@
 mod error;
 mod model;
 
-pub use error::{Error, Result};
+pub use error::{Error, Result, error_chain};
 pub use model::{
     BackendKind, Language, LanguageStandard, PacmanVersion, PacmanVersionReq, Profile, Target,
     Version,

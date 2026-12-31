@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ccpm_backend::{BuildBackend, DebugBackend, PackageBackend, PackagingBackend};
+use ccpm_core::error_chain;
 use ccpm_plugin_protocol::{RemoteError, Reply, Request, Response};
 use ccpm_toolchain::{Toolchain, ToolchainDescription};
 
@@ -130,18 +131,6 @@ fn remote_error(error: ccpm_backend::Error) -> RemoteError {
             message: error_chain(&other),
         },
     }
-}
-
-/// Render an error together with its full source chain.
-fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut message = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        message.push_str(": ");
-        message.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    message
 }
 
 #[cfg(test)]
