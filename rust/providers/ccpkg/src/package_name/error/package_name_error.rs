@@ -40,4 +40,20 @@ pub enum PackageNameError {
         /// The refused first character.
         character: char,
     },
+
+    /// The name ends with a dot, which would name another file on Windows.
+    #[error("the {field} ends with a dot, which Windows drops")]
+    TrailingDot {
+        /// What the name is.
+        field: &'static str,
+    },
+
+    /// The name stands for a Windows device.
+    #[error("the {field} stands for the Windows device {device}")]
+    Device {
+        /// What the name is.
+        field: &'static str,
+        /// The device the name stands for.
+        device: &'static str,
+    },
 }

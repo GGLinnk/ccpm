@@ -157,7 +157,8 @@ ccpkg serve --allow-manual-refresh
 
 Every server option also reads from an environment variable, so the same settings work in a shell or in a container.
 
-A publish takes a semantic version, and a package name of ASCII letters, digits and `@ . _ + -`, starting with neither `.` nor `-`.  
+A publish takes a semantic version, and a package name of ASCII letters, digits and `@ . _ + -`.  
+Such a name starts with neither `.` nor `-`, ends with no `.`, and names no Windows device such as `nul`.  
 A publish request of more than 128 MiB is refused.  
 `--max-publish-bytes` or `CCPKG_MAX_PUBLISH_BYTES` changes that limit.  
 The mirror refuses a devkitPro database that decompresses to more than 2 GiB.  

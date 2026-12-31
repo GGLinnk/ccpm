@@ -229,6 +229,7 @@ name = "ccpm-ccpkg"
 version = "0.2.0"
 dependencies = [
  "ccpm-checksum",
+ "ccpm-core",
  "ccpm-http",
  "pubgrub",
  "semver",

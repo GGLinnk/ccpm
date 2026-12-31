@@ -1,5 +1,7 @@
 //! The check of a package name against the grammar.
 
+use ccpm_core::{windows_device, windows_drops_the_end};
+
 use crate::package_name::constants::{
     MAX_REGISTRY_NAME_BYTES, NAME_PUNCTUATION, NAME_RESERVED_STARTS,
 };
@@ -29,6 +31,12 @@ pub fn check_package_name(field: &'static str, name: &str) -> Result<(), Package
         && NAME_RESERVED_STARTS.contains(&character)
     {
         return Err(PackageNameError::Start { field, character });
+    }
+    if windows_drops_the_end(name) {
+        return Err(PackageNameError::TrailingDot { field });
+    }
+    if let Some(device) = windows_device(name) {
+        return Err(PackageNameError::Device { field, device });
     }
     Ok(())
 }
@@ -84,6 +92,23 @@ mod tests {
         assert!(matches!(
             check_package_name("name", &name),
             Err(PackageNameError::TooLong { .. }),
+        ));
+    }
+
+    #[test]
+    fn refuses_a_name_that_is_not_one_file_name_on_every_host() {
+        for name in ["nul", "CON", "Com1.txt", "lpt9", "aux.tar"] {
+            assert!(
+                matches!(
+                    check_package_name("name", name),
+                    Err(PackageNameError::Device { .. }),
+                ),
+                "{name:?} was accepted",
+            );
+        }
+        assert!(matches!(
+            check_package_name("name", "name."),
+            Err(PackageNameError::TrailingDot { .. }),
         ));
     }
 
