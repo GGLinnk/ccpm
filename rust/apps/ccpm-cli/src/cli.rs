@@ -12,8 +12,7 @@ pub struct Cli {
     /// The subcommand to run.
     #[command(subcommand)]
     pub command: Command,
-    /// The log filter directive (a level like `info`, or a target directive like
-    /// `ccpm_build=debug`).
+    /// The log filter: a level such as `info`, or a target directive such as `ccpm_build=debug`.
     #[arg(long, env = "CCPM_LOG", default_value = "info", global = true)]
     pub log_level: String,
     /// How log records are rendered on standard error.

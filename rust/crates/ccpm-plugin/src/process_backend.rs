@@ -120,8 +120,8 @@ impl ProcessBackend {
     ///
     /// # Errors
     ///
-    /// [`ccpm_backend::Error::ToolchainNotInstalled`] when the plugin has none,
-    /// otherwise the failure it reported when asked to describe it.
+    /// [`ccpm_backend::Error::ToolchainNotInstalled`] when the plugin has none.
+    /// Otherwise the failure it reported when asked to describe it.
     pub fn require_toolchain(&self) -> ccpm_backend::Result<ToolchainDescription> {
         match &self.inner.toolchain {
             Ok(Some(description)) => Ok(description.clone()),

@@ -27,8 +27,7 @@ struct Cli {
         default_value_t = DEFAULT_DECOMPRESSED_LIMIT.bytes(),
     )]
     max_decompressed_bytes: u64,
-    /// The log filter directive (a level like `info`, or a target directive like
-    /// `ccpm_pacman=debug`).
+    /// The log filter: a level such as `info`, or a target directive such as `ccpm_pacman=debug`.
     #[arg(long, env = "CCPM_PLUGIN_DKPM_LOG", default_value = "info")]
     log_level: String,
     /// How log records are rendered on standard error.
