@@ -217,6 +217,29 @@ fn toolchain_status_reports_a_plugin_without_a_toolchain() {
     assert!(printed.contains("toolchain is not installed"), "{printed}");
 }
 
+#[test]
+fn tree_reports_why_a_plugin_could_not_describe_its_toolchain() {
+    let home = Home::new();
+    home.install_fake_plugin();
+    fs::write(
+        home.0.path().join("ccpm.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n\
+         [targets]\nswitch = [\"fake\"]\n",
+    )
+    .unwrap();
+
+    // The connection logs the same cause, so the log is silenced to read the error alone.
+    let output = home.run(&["--log-level", "off", "tree"], &[], "");
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(
+        printed.contains("the toolchain database is corrupt"),
+        "{printed}"
+    );
+    assert!(!printed.contains("is not installed"), "{printed}");
+}
+
 #[cfg(unix)]
 #[test]
 fn login_stores_a_token_only_its_owner_reads() {

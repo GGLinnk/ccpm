@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 use ccpm_manifest::{LockedPackage, LockedSource};
 
-use crate::context::ProjectEnv;
+use crate::context::{self, ProjectEnv};
 
 /// Print the resolved dependency tree of the current project.
 pub fn run() -> Result<()> {
@@ -13,11 +13,7 @@ pub fn run() -> Result<()> {
     let env = ProjectEnv::load(&cwd, None, None)?;
     let manifest = env.package.manifest();
 
-    let target = env
-        .plugin
-        .toolchain()
-        .context("the devkitPro toolchain is not installed; run `ccpm toolchain install`")?
-        .target;
+    let target = context::require_toolchain(&env.plugin)?.target;
     let lockfile = ccpm_resolver::resolve(manifest, env.package.root(), &target, &env.plugin)
         .context("resolving dependencies")?;
 
