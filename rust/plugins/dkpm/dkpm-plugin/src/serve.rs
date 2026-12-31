@@ -5,13 +5,20 @@ use std::io::{Read, Write};
 use anyhow::{Context, Result};
 use ccpm_core::Target;
 use ccpm_plugin_protocol::{
-    Capability, Hello, PROTOCOL_VERSION, Ready, Request, read_message, write_message,
+    Capability, Error, Hello, PROTOCOL_VERSION, Ready, RemoteError, Request, read_message,
+    write_message,
 };
 
 use crate::dispatch::dispatch;
 use crate::environment::Environment;
 
 /// Serve plugin requests over `reader`/`writer` until the host disconnects.
+///
+/// A request that cannot be read is answered with an error, and the next one served.
+///
+/// # Errors
+///
+/// A broken frame or a failed transport ends the session with an error.
 pub(crate) fn serve<R: Read, W: Write>(
     mut reader: R,
     mut writer: W,
@@ -22,12 +29,15 @@ pub(crate) fn serve<R: Read, W: Write>(
 
     let capabilities = environment.capabilities();
     loop {
-        let request: Request = match read_message(&mut reader) {
-            Ok(request) => request,
-            // A read failure here is the host closing the connection.
-            Err(_) => return Ok(()),
+        let response = match read_message::<_, Request>(&mut reader) {
+            Ok(request) => dispatch(&request, &capabilities),
+            Err(Error::Disconnected) => return Ok(()),
+            Err(Error::Json(error)) => {
+                tracing::error!(%error, "unreadable request");
+                Err(RemoteError::failed(format!("unreadable request: {error}")))
+            }
+            Err(error) => return Err(error).context("reading a plugin request"),
         };
-        let response = dispatch(&request, &capabilities);
         write_message(&mut writer, &response).context("writing a plugin reply")?;
     }
 }

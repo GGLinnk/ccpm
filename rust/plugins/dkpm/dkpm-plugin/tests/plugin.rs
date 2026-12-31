@@ -45,6 +45,13 @@ fn session(frames: &[u8]) -> Vec<u8> {
     input
 }
 
+/// A frame whose length prefix declares `declared` bytes, followed by `payload`.
+fn frame(declared: u32, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = declared.to_be_bytes().to_vec();
+    bytes.extend_from_slice(payload);
+    bytes
+}
+
 /// The replies following the handshake, when standard output holds protocol frames only.
 fn replies(mut stdout: &[u8]) -> Vec<Response> {
     let _ready: Ready = read_message(&mut stdout).unwrap();
@@ -61,6 +68,41 @@ fn a_host_closing_between_requests_ends_the_plugin_successfully() {
     let output = run(&[], &[], &session(&[]));
     assert!(output.status.success(), "{output:?}");
     assert!(replies(&output.stdout).is_empty());
+}
+
+#[test]
+fn an_unreadable_request_is_answered_and_the_next_one_served() {
+    let mut frames = frame(4, b"{{{{");
+    let installed = br#"{"Installed":{"name":"switch-glm"}}"#;
+    frames.extend(frame(installed.len() as u32, installed));
+
+    let output = run(&[], &[], &session(&frames));
+
+    let replies = replies(&output.stdout);
+    assert_eq!(replies.len(), 2, "{output:?}");
+    assert!(replies[0].is_err(), "{replies:?}");
+    assert!(replies[1].is_ok(), "{replies:?}");
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unreadable request"), "{stderr}");
+}
+
+#[test]
+fn a_frame_cut_short_is_a_reported_failure() {
+    let output = run(&[], &[], &session(&frame(100, b"{}")));
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("ended inside a frame"), "{stderr}");
+}
+
+#[test]
+fn a_frame_over_the_size_limit_is_a_reported_failure() {
+    let output = run(&[], &[], &session(&frame(u32::MAX, b"")));
+
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("too large"), "{stderr}");
 }
 
 #[test]
