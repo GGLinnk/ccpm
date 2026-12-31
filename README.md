@@ -137,6 +137,8 @@ Without `--registry` or `CCPM_REGISTRY`, `publish` takes the registry of the pro
 then the one of the file in the home directory; `login` never takes the one of a project.
 A script pipes the token on standard input, or sets `CCPM_TOKEN`.
 A token written on the command line is refused, since the shell history would keep it.
+A publish gives up after 30 seconds without a connection, or 60 seconds of silence.
+`--connect-timeout` and `--idle-timeout`, in seconds, change these limits, and 0 lifts one.
 
 The accepted tokens are the lines of the `tokens` file in the server's data directory.
 
