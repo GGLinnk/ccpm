@@ -77,7 +77,7 @@ ccpm run --release --host 192.168.1.42
 | `ccpm search <query>` | Search the packages of the plugin's repositories. |
 | `ccpm update` | Re-resolve dependencies and rewrite the lockfile. |
 | `ccpm publish` | Publish the current package to a ccpkg registry. |
-| `ccpm login <token>` | Store a registry API token. |
+| `ccpm login` | Store a registry API token, typed at a prompt. |
 | `ccpm clean` | Remove the build output. |
 | `ccpm tree` | Print the resolved dependency tree. |
 | `ccpm toolchain` | Install or check a devkitPro toolchain. |
@@ -112,9 +112,13 @@ The server speaks plain HTTP, while ccpm only accepts an HTTPS registry.
 Put it behind a reverse proxy that terminates TLS, then publish to that address:
 
 ```sh
-ccpm login <your-api-token>
+ccpm login
 ccpm publish --registry https://ccpkg.example.org
 ```
+
+`ccpm login` asks for the token without showing it.
+A script pipes the token on standard input, or sets `CCPM_TOKEN`.
+A token written on the command line is refused, since the shell history would keep it.
 
 The accepted tokens are the lines of the `tokens` file in the server's data directory.
 

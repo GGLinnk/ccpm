@@ -42,7 +42,7 @@ pub enum Command {
     Update,
     /// Publish the current package to a ccpkg registry.
     Publish(PublishArgs),
-    /// Store a ccpkg registry API token.
+    /// Store a ccpkg registry API token, read from standard input or `CCPM_TOKEN`.
     Login(LoginArgs),
     /// Remove the build output directory.
     Clean,
@@ -115,9 +115,18 @@ pub struct PublishArgs {
 /// Arguments for the `login` subcommand.
 #[derive(clap::Args)]
 pub struct LoginArgs {
-    /// The ccpkg API token to store.
-    #[arg(env = "CCPM_TOKEN")]
-    pub token: String,
+    /// The value of `CCPM_TOKEN`, or words of the command line, which are refused.
+    ///
+    /// Every word lands here, so that no parse error repeats a token.
+    #[arg(
+        env = "CCPM_TOKEN",
+        hide = true,
+        hide_env_values = true,
+        num_args = 0..,
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+    )]
+    pub token: Vec<String>,
 }
 
 /// Arguments for the `toolchain` subcommand.

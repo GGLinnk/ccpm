@@ -129,6 +129,61 @@ fn never_prints_the_token_it_publishes_with() {
 }
 
 #[test]
+fn login_reads_the_token_from_standard_input() {
+    let home = Home::new();
+    let output = home.run(&["login"], &[], &format!("{TOKEN}\n"));
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(home.token_file()).unwrap(), TOKEN);
+    assert!(!printed(&output).contains(TOKEN), "{output:?}");
+}
+
+#[test]
+fn login_takes_the_token_from_its_variable() {
+    let home = Home::new();
+    let output = home.run(&["login"], &[("CCPM_TOKEN", TOKEN)], "");
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(home.token_file()).unwrap(), TOKEN);
+    assert!(!printed(&output).contains(TOKEN), "{output:?}");
+}
+
+#[test]
+fn login_refuses_a_token_on_the_command_line_without_repeating_it() {
+    let assigned = format!("--token={TOKEN}");
+    let misspelled = format!("--tokne={TOKEN}");
+    for arguments in [
+        vec!["login", TOKEN],
+        vec!["login", "--token", TOKEN],
+        vec!["login", &assigned],
+        vec!["login", &misspelled],
+        vec!["login", "first", TOKEN],
+        vec!["login", "--", TOKEN],
+    ] {
+        let home = Home::new();
+        let output = home.run(&arguments, &[], "");
+
+        let printed = printed(&output);
+        assert!(!output.status.success(), "{arguments:?}: {printed}");
+        assert!(!printed.contains(TOKEN), "{arguments:?}: {printed}");
+        assert!(printed.contains("standard input"), "{arguments:?}: {printed}");
+        assert!(!home.token_file().exists(), "{arguments:?}");
+    }
+}
+
+#[test]
+fn login_refuses_what_cannot_be_a_token() {
+    let overlong = "t".repeat(5000);
+    for input in ["", "\n", "two words\n", &overlong] {
+        let home = Home::new();
+        let output = home.run(&["login"], &[], input);
+
+        assert!(!output.status.success(), "{input:?}: {output:?}");
+        assert!(!home.token_file().exists(), "{input:?}");
+    }
+}
+
+#[test]
 fn toolchain_status_reports_why_a_plugin_could_not_describe_its_toolchain() {
     let home = Home::new();
     home.install_fake_plugin();
@@ -154,4 +209,21 @@ fn toolchain_status_reports_a_plugin_without_a_toolchain() {
     let printed = printed(&output);
     assert!(output.status.success(), "{printed}");
     assert!(printed.contains("toolchain is not installed"), "{printed}");
+}
+
+#[cfg(unix)]
+#[test]
+fn login_stores_a_token_only_its_owner_reads() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    fs::create_dir_all(home.token_file().parent().unwrap()).unwrap();
+    fs::write(home.token_file(), "older-token").unwrap();
+    fs::set_permissions(home.token_file(), fs::Permissions::from_mode(0o644)).unwrap();
+
+    let output = home.run(&["login"], &[], TOKEN);
+
+    assert!(output.status.success(), "{output:?}");
+    let mode = fs::metadata(home.token_file()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
 }

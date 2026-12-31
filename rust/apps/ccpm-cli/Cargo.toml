@@ -30,6 +30,7 @@ ccpm-workspace.workspace = true
 clap.workspace = true
 flate2.workspace = true
 home.workspace = true
+rpassword = "7.5.4"
 serde = { workspace = true, features = ["derive"] }
 tar.workspace = true
 toml.workspace = true
