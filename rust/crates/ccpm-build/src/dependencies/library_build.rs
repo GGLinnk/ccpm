@@ -11,7 +11,7 @@ use crate::dependencies::path_graph::PathDependencies;
 use crate::error::Result;
 use crate::fingerprint;
 use crate::layout::{BuildLayout, create_dir};
-use crate::sources::{SourceFile, collect_sources};
+use crate::compile::sources::{SourceFile, collect_sources};
 
 /// The linkable inputs contributed by a consumer's library dependencies.
 #[derive(Debug, Default)]

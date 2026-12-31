@@ -13,8 +13,9 @@ use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
 
 use crate::error::{Error, Result};
+use crate::compile::{flags, sources};
 use crate::layout::{BuildLayout, create_dir};
-use crate::{compile, dependencies, fingerprint, flags, sources};
+use crate::{compile, dependencies, fingerprint};
 
 /// The inputs to a build.
 pub struct BuildRequest<'a> {

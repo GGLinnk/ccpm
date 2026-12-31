@@ -11,8 +11,9 @@ use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::layout::{create_dir, object_path};
-use crate::sources::SourceFile;
-use crate::{fingerprint, flags};
+use crate::compile::flags;
+use crate::compile::sources::SourceFile;
+use crate::fingerprint;
 
 /// The compile inputs every package of one build shares.
 pub(crate) struct CompileSettings<'a> {

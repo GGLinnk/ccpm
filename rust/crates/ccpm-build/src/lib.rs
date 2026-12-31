@@ -8,10 +8,8 @@ mod compile;
 mod dependencies;
 mod error;
 mod fingerprint;
-mod flags;
 mod layout;
 mod orchestrate;
-mod sources;
 
 pub use error::{Error, Result};
 pub use layout::BuildLayout;
