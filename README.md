@@ -1,31 +1,37 @@
 # ccpm
 
-A cargo-style package and project manager for C and C++, written in pure Rust.
+A cargo-style package and project manager for C and C++, written in Rust.
 
 ![status](https://img.shields.io/badge/status-work%20in%20progress-orange)
 [![CI](https://github.com/GGLinnk/ccpm/actions/workflows/ci.yml/badge.svg)](https://github.com/GGLinnk/ccpm/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-edition%202024-orange?logo=rust)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-ccpm brings the cargo workflow to C and C++.
-You describe a project in one manifest, lock its dependencies, and build it with a single command.
+ccpm brings the cargo workflow to C and C++.  
+You describe a project in one manifest, lock its dependencies, and build it with a single command.  
 devkitPro and the Nintendo Switch are the first supported target.
 
 > [!WARNING]
-> ccpm is a work in progress.
+> ccpm is a work in progress.  
 > It is under active development and not yet stable, so expect rough edges and breaking changes.
 
 ## Features
 
 - One `ccpm.toml` manifest per project, with a generated `ccpm.lock` lockfile.
-- Workspaces and `dev` / `release` build profiles.
-- A real version solver built on pubgrub, with semver and pacman version models side by side.
-- Dependencies from the ccpkg registry, from git, or from a local path.
+- `dev` and `release` build profiles, which a workspace root can share with its members.
+- Libraries from a local path, built as static archives or compiled into the application.
+- devkitPro portlibs as versioned dependencies, installed when a build needs them.
 - A subprocess plugin system that adds toolchains and targets without rebuilding ccpm.
-- First-class devkitPro support: install the toolchain, build, and package a Switch `.nro`.
+- devkitPro support: install the toolchain, build, and package a Switch `.nro`.
 - The ccpkg registry: a sparse HTTP index, a publish API, and a devkitPro mirror.
 - Runs on Linux, macOS, and Windows.
-- Pure Rust, with no C library bindings.
+- No C or C++ code is compiled to build ccpm itself.
+
+Not there yet:
+
+- A Git dependency is recorded in the lockfile, but it is not fetched or built.
+- A build takes no dependency from a ccpkg registry.
+- A workspace builds one member at a time.
 
 ## Install
 
@@ -34,19 +40,21 @@ ccpm builds from source with a recent stable Rust toolchain:
 ```sh
 git clone https://github.com/GGLinnk/ccpm.git
 cd ccpm
-cargo install --path rust/apps/ccpm-cli
+cargo install --locked --path rust/apps/ccpm-cli
+cargo install --locked --path rust/plugins/dkpm/dkpm-plugin
 ```
 
-This installs the `ccpm` binary onto your `PATH`.
+This installs the `ccpm` binary and its devkitPro plugin onto your `PATH`.  
+ccpm looks for the plugin beside its own binary first.
 
 ## Quickstart
 
-Create a project, install a toolchain, and build it:
+Create a project, install the toolchain, and build it:
 
 ```sh
 ccpm new hello-switch
 cd hello-switch
-ccpm toolchain install switch
+ccpm toolchain install --target switch
 ccpm build
 ```
 
@@ -66,27 +74,31 @@ ccpm run --release --host 192.168.1.42
 | `ccpm run` | Build and deploy to a Switch. |
 | `ccpm add <pkg>` | Add a dependency to the manifest. |
 | `ccpm remove <pkg>` | Remove a dependency. |
-| `ccpm search <query>` | Search the package index. |
+| `ccpm search <query>` | Search the packages of the plugin's repositories. |
 | `ccpm update` | Re-resolve dependencies and rewrite the lockfile. |
-| `ccpm publish` | Publish the current package to a registry. |
+| `ccpm publish` | Publish the current package to a ccpkg registry. |
 | `ccpm login <token>` | Store a registry API token. |
 | `ccpm clean` | Remove the build output. |
 | `ccpm tree` | Print the resolved dependency tree. |
 | `ccpm toolchain` | Install or check a devkitPro toolchain. |
 | `ccpm plugin` | List, add, link, or remove plugins. |
 
+## Downloads
+
+ccpm downloads over HTTPS only, redirects included.  
+On x86_64 and aarch64 processors with the needed instructions, [graviola](https://github.com/ctz/graviola)
+provides the cryptography.  
+Other machines use [rustls-rustcrypto](https://github.com/RustCrypto/rustls-rustcrypto), whose authors do not
+recommend it for production yet.
+
+The devkitPro plugin refuses a package that decompresses to more than 2 GiB.  
+The `CCPM_PLUGIN_DKPM_MAX_DECOMPRESSED_BYTES` environment variable changes that limit.
+
 ## The ccpkg registry
 
-ccpkg is the package registry for ccpm.
-It is to ccpm what crates.io is to cargo: a sparse HTTP index of every package and every version, served with a publish API and resolved by a backtracking solver.
-The public instance lives at `pkg.ccpm-rs.com`.
-
-Publish a package:
-
-```sh
-ccpm login <your-api-token>
-ccpm publish
-```
+ccpkg is the package registry of ccpm.  
+It serves a sparse HTTP index of every published package and version, with a publish API.  
+No public instance is online yet.
 
 Run your own registry and web frontend with Docker:
 
@@ -96,9 +108,19 @@ docker compose up -d
 
 The server exposes the index on port 8080, and the web frontend serves on port 3000.
 
+The server speaks plain HTTP, while ccpm only accepts an HTTPS registry.  
+Put it behind a reverse proxy that terminates TLS, then publish to that address:
+
+```sh
+ccpm login <your-api-token>
+ccpm publish --registry https://ccpkg.example.org
+```
+
+The accepted tokens are the lines of the `tokens` file in the server's data directory.
+
 ### devkitPro mirror
 
-ccpkg mirrors the devkitPro package repository so every version stays available, even after upstream prunes it.
+ccpkg mirrors devkitPro's `dkp-libs` repository and keeps each version it has mirrored, even after upstream prunes it.
 
 - The mirror refreshes automatically once a week.
 - An optional mode allows a manual refresh at most once an hour.
@@ -113,8 +135,8 @@ Every server option also reads from an environment variable, so the same setting
 
 ## Targets and plugins
 
-ccpm keeps the package manager generic and moves toolchain knowledge into plugins.
-A plugin is a small executable that ccpm drives over a stable protocol, so a new target ships without changing the core.
+ccpm keeps the package manager generic and moves toolchain knowledge into plugins.  
+A plugin is a small executable that ccpm drives over a protocol, so a new target ships without changing the core.  
 devkitPro and the Nintendo Switch are the first target, with 3DS, Wii, and GBA on the roadmap.
 
 Manage plugins from the CLI:
