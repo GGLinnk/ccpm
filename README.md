@@ -87,7 +87,9 @@ ccpm run --release --host 192.168.1.42
 ## Lockfile
 
 A build keeps the versions `ccpm.lock` records, and only `ccpm update` moves them.
-devkitPro keeps one version of each package: once it moves one, a build stops and names both versions.
+devkitPro keeps one version of each package: once it moves one, a build still uses the installed copy.
+A build stops when a locked version is neither installed nor published, and names what it found.
+Installing a package names the installed version it replaces.
 
 `--locked`, or `CCPM_LOCKED=true`, makes `build`, `run` and `update` fail rather than change the file.
 A CI uses it to hold a project to the lockfile it committed.
