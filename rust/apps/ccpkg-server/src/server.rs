@@ -249,7 +249,7 @@ fn handle_manual_refresh(mirror: &MirrorService) -> Response<Body> {
 
 /// Serve the sorted list of every package name in the index.
 fn list_packages(storage: &Storage) -> Result<Response<Body>> {
-    Ok(json_response(&storage.list_packages()?))
+    json_response(&storage.list_packages()?)
 }
 
 /// Serve a package's published version records as a JSON array.
@@ -257,16 +257,16 @@ fn package_records(storage: &Storage, name: &str) -> Result<Response<Body>> {
     if let Err(refused) = check_package_name("package name", name) {
         return Ok(bad_request(&refused));
     }
-    Ok(json_response(&storage.read_index(name)?))
+    json_response(&storage.read_index(name)?)
 }
 
 /// A JSON response carrying a serialized value.
-fn json_response<T: serde::Serialize>(value: &T) -> Response<Body> {
-    let body = serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned());
+fn json_response<T: serde::Serialize>(value: &T) -> Result<Response<Body>> {
+    let body = serde_json::to_string(value).map_err(Error::Serialize)?;
     let content_type =
         tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
             .expect("a valid header");
-    Response::from_string(body).with_header(content_type)
+    Ok(Response::from_string(body).with_header(content_type))
 }
 
 /// Refuse a name and version that cannot designate a stored release.
@@ -284,4 +284,20 @@ fn bad_request(refused: &InputError) -> Response<Body> {
 /// A plain-text response with an HTTP status code.
 fn status(code: u16, message: &str) -> Response<Body> {
     Response::from_string(message).with_status_code(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn a_value_that_cannot_be_serialized_is_a_server_error() {
+        // JSON has no map key made of two numbers.
+        let value = BTreeMap::from([((1, 2), 3)]);
+        let response = into_response(json_response(&value));
+
+        assert_eq!(response.status_code().0, 500);
+    }
 }

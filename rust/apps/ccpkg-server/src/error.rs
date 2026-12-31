@@ -28,6 +28,10 @@ pub enum Error {
         source: serde_json::Error,
     },
 
+    /// A response could not be written as JSON.
+    #[error("serializing a response")]
+    Serialize(#[source] serde_json::Error),
+
     /// Binding the HTTP listener to its address failed.
     #[error("binding the server to {addr}")]
     Bind {
