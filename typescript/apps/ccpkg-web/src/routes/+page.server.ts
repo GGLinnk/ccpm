@@ -3,8 +3,10 @@ import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	try {
-		return { packages: await fetchPackages(), error: null };
+		return { packages: await fetchPackages(), listFailed: false };
 	} catch (error) {
-		return { packages: [], error: (error as Error).message };
+		// The page learns that the list failed and nothing more: the cause stays in the server log.
+		console.error(error);
+		return { packages: [], listFailed: true };
 	}
 };

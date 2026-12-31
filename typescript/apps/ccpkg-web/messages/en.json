@@ -5,7 +5,7 @@
 	"package_count": "Packages published: {count}",
 	"search_placeholder": "Search packages...",
 	"no_results": "No packages match your search.",
-	"registry_unreachable": "Could not reach the registry: {error}",
+	"package_list_failed": "Could not load the package list from the registry.",
 	"registry_offline": "The registry server is currently unreachable.",
 	"offline_auto_retry": "This page will reload automatically once the server is back.",
 	"offline_checking": "Checking the server…",

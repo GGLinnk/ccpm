@@ -24,11 +24,11 @@
 	</p>
 </section>
 
-{#if data.error}
+{#if data.listFailed}
 	<p
 		class="mt-10 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
 	>
-		{m.registry_unreachable({ error: data.error })}
+		{m.package_list_failed()}
 	</p>
 {:else if shown.length === 0}
 	<p class="mt-10 text-center text-sm text-stone-500">{m.no_results()}</p>
