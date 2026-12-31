@@ -6,7 +6,9 @@ use std::path::Path;
 
 use ccpm_core::Target;
 use ccpm_manifest::{LockedSource, Lockfile, Manifest};
-use ccpm_resolver::{Error, LockedPackageUnavailable, Result, resolve, resolve_from_lock};
+use ccpm_resolver::{
+    Error, GraphFeatures, LockedPackageUnavailable, Result, resolve, resolve_from_lock,
+};
 use support::{Source, offered};
 
 /// An application with these `[dependencies]` lines.
@@ -30,6 +32,7 @@ fn resolved(dependencies: &str, source: &Source, held: &Lockfile) -> Result<Lock
         &switch(),
         source,
         held,
+        &GraphFeatures::default(),
     )
 }
 
@@ -244,6 +247,7 @@ fn the_lock_alone_gives_what_it_records_of_a_graph() {
         Path::new("."),
         &switch(),
         &held,
+        None,
     )
     .unwrap();
 

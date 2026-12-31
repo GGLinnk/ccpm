@@ -13,10 +13,14 @@ use ccpm_manifest::{
 };
 
 use crate::error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
+use crate::features::{
+    ActiveFeatures, FeatureRequest, FeatureRoot, GraphFeatures, activate as activate_features,
+};
 
 /// Resolve a manifest's dependency graph into a lockfile, keeping what `held` locks.
 ///
 /// The effective dependencies are `[dependencies]` overlaid with `[targets.<target>.dependencies]`.
+/// An optional one is in the graph when the locked activation of `features` turns it on.
 /// Registry dependencies are resolved by their full name verbatim, with their transitive dependencies.
 /// Each is verified against `package_backend`, with every requirement a manifest states on it.
 /// Path dependencies are read recursively from disk, one directory per package name.
@@ -31,17 +35,29 @@ use crate::error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
 /// # Errors
 ///
 /// A dependency cannot be found or read, or no version meets every requirement on it.
-/// [`Error::LockedPackagesUnavailable`] when what `held` locks is neither installed nor served.
+/// A feature is asked of a package that does not have it.
+/// [`Error::LockedPackagesUnavailable`] when a needed package `held` locks is neither installed
+/// nor served. One nothing needs keeps what `held` records.
 pub fn resolve(
     root_manifest: &Manifest,
     root_dir: &Path,
     target: &Target,
     package_backend: &dyn PackageBackend,
     held: &Lockfile,
+    features: &GraphFeatures<'_>,
 ) -> Result<Lockfile> {
     let _span = tracing::info_span!("resolve", target = %target.as_str()).entered();
-    let lockfile = Walker::new(target, Source::Backend(package_backend), held)
-        .walk(root_manifest, root_dir)?;
+    let every;
+    let locked = match features.locked {
+        Some(locked) => locked,
+        None => {
+            every = every_feature(root_manifest, root_dir, target)?;
+            &every
+        }
+    };
+    let mut walker = Walker::new(target, Source::Backend(package_backend), held, locked);
+    walker.needed = features.needed;
+    let lockfile = walker.walk(root_manifest, root_dir)?;
     tracing::info!(
         packages = lockfile.packages.len(),
         "resolved dependency graph"
@@ -53,6 +69,8 @@ pub fn resolve(
 ///
 /// The manifests of path dependencies are read from disk.
 /// A registry package `held` does not record is left out.
+/// An optional dependency is in the graph when `locked` turns it on,
+/// and `locked` left out activates every feature of the manifest.
 ///
 /// # Errors
 ///
@@ -62,8 +80,30 @@ pub fn resolve_from_lock(
     root_dir: &Path,
     target: &Target,
     held: &Lockfile,
+    locked: Option<&ActiveFeatures>,
 ) -> Result<Lockfile> {
-    Walker::new(target, Source::Lockfile, held).walk(root_manifest, root_dir)
+    let every;
+    let locked = match locked {
+        Some(locked) => locked,
+        None => {
+            every = every_feature(root_manifest, root_dir, target)?;
+            &every
+        }
+    };
+    Walker::new(target, Source::Lockfile, held, locked).walk(root_manifest, root_dir)
+}
+
+/// The activation of every feature of the manifest in `root_dir`.
+fn every_feature(
+    root_manifest: &Manifest,
+    root_dir: &Path,
+    target: &Target,
+) -> Result<ActiveFeatures> {
+    let root = FeatureRoot {
+        directory: root_dir,
+        manifest: root_manifest,
+    };
+    activate_features(&[root], target, &FeatureRequest::all())
 }
 
 /// Where a walk reads the registry packages from.
@@ -81,6 +121,10 @@ struct Walker<'a> {
     source: Source<'a>,
     /// The lockfile the walk is held to.
     held: &'a Lockfile,
+    /// Which optional dependencies the walk follows.
+    locked: &'a ActiveFeatures,
+    /// The activation of what is going to be built, none requiring every locked package.
+    needed: Option<&'a ActiveFeatures>,
     resolved: BTreeMap<String, LockedPackage>,
     /// Each registry package walked or queued.
     reached: BTreeSet<String>,
@@ -119,11 +163,18 @@ struct Declaration {
 
 impl<'a> Walker<'a> {
     /// A walker that has reached nothing.
-    fn new(target: &'a Target, source: Source<'a>, held: &'a Lockfile) -> Self {
+    fn new(
+        target: &'a Target,
+        source: Source<'a>,
+        held: &'a Lockfile,
+        locked: &'a ActiveFeatures,
+    ) -> Self {
         Walker {
             target,
             source,
             held,
+            locked,
+            needed: None,
             resolved: BTreeMap::new(),
             reached: BTreeSet::new(),
             taken: BTreeMap::new(),
@@ -139,6 +190,7 @@ impl<'a> Walker<'a> {
     fn walk(mut self, manifest: &Manifest, manifest_dir: &Path) -> Result<Lockfile> {
         self.resolve_manifest_dependencies(manifest, manifest_dir)?;
         self.settle_locked()?;
+        self.pass_over_unneeded();
         if !self.unavailable.is_empty() {
             self.unavailable
                 .sort_by(|left, right| left.package().cmp(right.package()));
@@ -156,14 +208,43 @@ impl<'a> Walker<'a> {
         })
     }
 
-    /// Resolve a manifest's effective dependencies for the build target: its
-    /// global `[dependencies]` overlaid with the target's overlay.
+    /// Forget the unavailable packages that nothing to be built depends on.
+    ///
+    /// Their entries stay as the lockfile records them.
+    fn pass_over_unneeded(&mut self) {
+        let Some(needed) = self.needed else {
+            return;
+        };
+        if self.unavailable.is_empty() {
+            return;
+        }
+        let graph = needed.restrict(&Lockfile {
+            version: LOCKFILE_VERSION,
+            packages: self.resolved.values().cloned().collect(),
+        });
+        self.unavailable.retain(|unavailable| {
+            let is_needed = graph
+                .packages
+                .iter()
+                .any(|package| package.name == unavailable.package());
+            if !is_needed {
+                tracing::info!(
+                    cause = %unavailable,
+                    "a locked package no active feature needs is unavailable, its entry is kept",
+                );
+            }
+            is_needed
+        });
+    }
+
+    /// Resolve a manifest's dependencies for the build target that the locked activation builds:
+    /// its global `[dependencies]` overlaid with the target's overlay.
     fn resolve_manifest_dependencies(
         &mut self,
         manifest: &Manifest,
         manifest_dir: &Path,
     ) -> Result<Vec<String>> {
-        let dependencies = manifest.dependencies_for(self.target);
+        let dependencies = self.locked.dependencies_of(manifest, self.target);
         let stated_by = manifest.package.as_ref().map_or_else(
             || manifest_dir.display().to_string(),
             |package| package.name.clone(),
@@ -195,7 +276,16 @@ impl<'a> Walker<'a> {
                     &manifest_dir.join(&path.path),
                     path.path.display().to_string(),
                 )?,
-                Dependency::Git(git) => self.resolve_git(key, &git.git, git.rev.as_deref()),
+                Dependency::Git(git) => {
+                    if !git.features.is_empty() {
+                        tracing::warn!(
+                            package = %key,
+                            features = %git.features.join(", "),
+                            "a git dependency is not fetched, the features asked of it have no effect",
+                        );
+                    }
+                    self.resolve_git(key, &git.git, git.rev.as_deref())
+                }
             };
             names.push(name);
         }
@@ -376,7 +466,7 @@ impl<'a> Walker<'a> {
                 locked: versions(&binding),
                 installed,
             });
-            return self.follow(package, &dependencies_of(&binding));
+            return self.keep_locked(package, &binding);
         };
         let same_version: Vec<&LockedPackage> = binding
             .iter()
@@ -391,7 +481,7 @@ impl<'a> Walker<'a> {
                     offered: meta.version,
                     installed,
                 });
-            return self.follow(package, &dependencies_of(&binding));
+            return self.keep_locked(package, &binding);
         }
         if let Some((recorded, offered)) = changed_checksum(&same_version, meta.checksum.as_deref())
         {
@@ -403,8 +493,17 @@ impl<'a> Walker<'a> {
                     offered,
                     installed,
                 });
+            return self.keep_locked(package, &binding);
         }
         self.take(package, meta)
+    }
+
+    /// Record an unavailable package as its first binding entry does.
+    fn keep_locked(&mut self, package: &str, binding: &[&LockedPackage]) -> Result<()> {
+        match binding.first() {
+            Some(first) => self.take(package, described(first)),
+            None => Ok(()),
+        }
     }
 
     /// Whether `version` of `package` meets every requirement stated on it.
@@ -614,6 +713,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::features::GraphFeatures;
 
     /// An in-memory package backend resolving against a fixed package set.
     struct MockPackageBackend {
@@ -689,6 +789,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap();
 
@@ -721,6 +822,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap();
         assert_eq!(lockfile.packages.len(), 1);
@@ -740,6 +842,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap_err();
         assert!(matches!(
@@ -764,6 +867,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap_err();
         assert!(matches!(
@@ -788,6 +892,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap();
         assert_eq!(lockfile.packages.len(), 1);
@@ -817,6 +922,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &MockPackageBackend::empty(),
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap();
 
@@ -858,6 +964,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &MockPackageBackend::empty(),
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
     }
 
@@ -946,6 +1053,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &MockPackageBackend::empty(),
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
         .unwrap();
 
@@ -980,6 +1088,7 @@ mod tests {
             &Target::new("switch").unwrap(),
             &packages,
             &Lockfile::default(),
+            &GraphFeatures::default(),
         )
     }
 

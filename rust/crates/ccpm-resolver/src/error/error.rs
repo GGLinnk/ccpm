@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::error::locked_package_unavailable::LockedPackageUnavailable;
 use crate::error::stated_requirement::StatedRequirement;
+use crate::features::ActivationError;
 
 /// An error produced while resolving a dependency graph.
 #[derive(Debug, thiserror::Error)]
@@ -98,6 +99,10 @@ pub enum Error {
     /// A dependency manifest could not be read, parsed, or validated.
     #[error(transparent)]
     Manifest(#[from] ccpm_manifest::Error),
+
+    /// The features asked for cannot be activated.
+    #[error(transparent)]
+    Activation(#[from] ActivationError),
 
     /// The package backend failed while resolving portlib metadata.
     #[error(transparent)]
