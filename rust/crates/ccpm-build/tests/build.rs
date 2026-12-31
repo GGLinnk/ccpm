@@ -81,6 +81,29 @@ fn two_declared_names(first: &str, second: &str) -> Project {
     project
 }
 
+/// An application using `alpha` and `beta`, where only `beta` uses `delta`.
+fn unrelated_libraries_project() -> Project {
+    let project = Project::new();
+    project.application("alpha = { path = \"alpha\" }\nbeta = { path = \"beta\" }\n");
+    project.library("alpha", "");
+    project.library(
+        "beta",
+        "\n[dependencies]\ndelta = { path = \"../delta\" }\n",
+    );
+    project.library("delta", "");
+    project
+}
+
+/// The include directories the mock compiler was given for an object.
+fn searched_dirs(object: &Path) -> Vec<String> {
+    fs::read_to_string(object)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("include:"))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The demo project with one embedded data file.
 fn data_project() -> Project {
     let project = demo_project();
@@ -340,25 +363,60 @@ fn a_dependency_cycle_is_reported() {
 }
 
 #[test]
-fn a_library_searches_its_own_headers_then_other_libraries_then_the_system() {
-    let project = Project::new();
-    project.application("alpha = { path = \"alpha\" }\nbeta = { path = \"beta\" }\n");
-    project.library("alpha", "");
-    project.library("beta", "");
+fn a_library_searches_its_own_headers_then_those_it_depends_on_then_the_system() {
+    let project = unrelated_libraries_project();
 
     project.build().unwrap();
 
     let members = project.output_lines("deps/libbeta.a");
-    let includes: Vec<String> = fs::read_to_string(&members[0])
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.strip_prefix("include:"))
-        .map(str::to_owned)
-        .collect();
+    let includes = searched_dirs(Path::new(&members[0]));
     assert_eq!(includes.len(), 3, "{includes:?}");
     assert!(Path::new(&includes[0]).ends_with("beta/include"));
-    assert!(Path::new(&includes[1]).ends_with("alpha/include"));
+    assert!(Path::new(&includes[1]).ends_with("delta/include"));
     assert_eq!(includes[2], SYSTEM_INCLUDE);
+}
+
+#[test]
+fn the_application_searches_every_library_it_reaches() {
+    let project = unrelated_libraries_project();
+
+    project.build().unwrap();
+
+    let includes = searched_dirs(Path::new(&linked_objects(&project)[0]));
+    for library in ["alpha", "beta", "delta"] {
+        let exported = format!("{library}/include");
+        assert!(
+            includes
+                .iter()
+                .any(|include| Path::new(include).ends_with(&exported)),
+            "{exported} is not searched: {includes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_source_merged_library_searches_only_what_it_depends_on_beside_the_application() {
+    let project = unrelated_libraries_project();
+    project.replace(
+        "ccpm.toml",
+        "sources = [\"source\"]",
+        "sources = [\"source\"]\nincludes = [\"private\"]",
+    );
+    project.replace("beta/ccpm.toml", "[lib]", "[lib]\nmerge = \"source\"");
+
+    project.build().unwrap();
+
+    let objects = linked_objects(&project);
+    let merged = objects
+        .iter()
+        .find(|object| object.contains("beta.c"))
+        .unwrap();
+    let includes = searched_dirs(Path::new(merged));
+    assert_eq!(includes.len(), 4, "{includes:?}");
+    assert!(Path::new(&includes[0]).ends_with("beta/include"));
+    assert!(Path::new(&includes[1]).ends_with("delta/include"));
+    assert!(Path::new(&includes[2]).ends_with("private"));
+    assert_eq!(includes[3], SYSTEM_INCLUDE);
 }
 
 #[test]

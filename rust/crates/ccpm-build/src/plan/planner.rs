@@ -27,12 +27,19 @@ pub(crate) struct Planner<'a> {
 /// The libraries one application links, as planned.
 #[derive(Default)]
 struct Libraries {
-    /// Sources compiled as part of the application (`merge = "source"`).
-    merged_sources: Vec<SourceFile>,
+    /// The libraries compiled as part of the application (`merge = "source"`).
+    merged: Vec<MergedLibrary>,
     /// Static archives to link, each before the archives of the libraries it depends on.
     archives: Vec<PathBuf>,
     /// Whether a static library holds C++, which requires the C++ link driver.
     needs_cxx_link: bool,
+}
+
+/// A library whose sources the application compiles.
+struct MergedLibrary {
+    /// The library's own exports, then those of the packages it depends on.
+    include_dirs: Vec<PathBuf>,
+    sources: Vec<SourceFile>,
 }
 
 impl<'a> Planner<'a> {
@@ -66,24 +73,34 @@ impl<'a> Planner<'a> {
         let dependencies = PathDependencies::walk(manifest, root, self.settings.target)?;
         let exported = dependencies.include_dirs();
         let libraries = self.add_libraries(&dependencies)?;
-
-        let mut sources = discover_app_sources(&package.build, root)?;
-        sources.extend(libraries.merged_sources);
-        // Include order: the application's own, then the libraries' exports, then the system's.
-        let mut include_dirs: Vec<PathBuf> = package
+        let own_dirs: Vec<PathBuf> = package
             .build
             .includes
             .iter()
             .map(|dir| root.join(dir))
             .collect();
-        include_dirs.extend(exported);
-        include_dirs.extend(self.settings.toolchain.system_include_dirs());
+        let system_dirs = self.settings.toolchain.system_include_dirs();
+
+        let sources = discover_app_sources(&package.build, root)?;
+        // Include order: the application's own, then the libraries' exports, then the system's.
+        let include_dirs = [own_dirs.as_slice(), &exported, &system_dirs].concat();
         let mut objects =
             self.add_compiles(&package.name, &package.build, &sources, &include_dirs)?;
+        let mut link_with_cxx = libraries.needs_cxx_link || holds_cxx(&sources);
+        // A merged library takes the application's settings and searches its own headers first.
+        for library in libraries.merged {
+            let include_dirs = [library.include_dirs.as_slice(), &own_dirs, &system_dirs].concat();
+            objects.extend(self.add_compiles(
+                &package.name,
+                &package.build,
+                &library.sources,
+                &include_dirs,
+            )?);
+            link_with_cxx |= holds_cxx(&library.sources);
+        }
         objects.extend(self.add_data(&package.name, &package.build, root)?);
 
         let executable = self.settings.layout.elf(&package.name);
-        let link_with_cxx = libraries.needs_cxx_link || holds_cxx(&sources);
         let registry_links = registry_link_names(&manifest.dependencies_for(self.settings.target));
         let spec = self.link_spec(
             executable.clone(),
@@ -111,12 +128,14 @@ impl<'a> Planner<'a> {
     /// Add the static libraries among the dependencies, and gather what the others merge.
     fn add_libraries(&mut self, dependencies: &PathDependencies) -> Result<Libraries> {
         let mut libraries = Libraries::default();
-        for dependency in &dependencies.packages {
+        for (index, dependency) in dependencies.packages.iter().enumerate() {
             if let Some(library) = &dependency.library
                 && library.merge == MergeMode::Source
             {
-                let sources = collect_sources(&library.sources, &dependency.directory)?;
-                libraries.merged_sources.extend(sources);
+                libraries.merged.push(MergedLibrary {
+                    include_dirs: dependencies.include_dirs_for(index),
+                    sources: collect_sources(&library.sources, &dependency.directory)?,
+                });
             }
         }
 

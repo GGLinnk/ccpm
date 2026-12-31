@@ -46,17 +46,13 @@ impl PathDependencies {
         self.exports_of(0..self.packages.len())
     }
 
-    /// The include directories every library exports, ordered for compiling one package.
+    /// The include directories one package compiles against among the libraries.
     ///
-    /// The package's own come first, then those of its dependencies, then the others.
+    /// Its own come first, then those of the packages it depends on, transitively.
+    /// A package it does not depend on exports nothing to it.
     pub(in crate::plan) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
-        let others =
-            (0..self.packages.len()).filter(|other| *other != index && !reached.contains(other));
-        let order = std::iter::once(index)
-            .chain(reached.iter().copied())
-            .chain(others);
-        self.exports_of(order)
+        self.exports_of(std::iter::once(index).chain(reached))
     }
 
     /// Indices of every package one package depends on, transitively.
@@ -207,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn a_package_searches_itself_then_its_dependencies_then_the_others() {
+    fn a_package_searches_itself_then_its_dependencies_and_no_other() {
         let root = TempDir::new().unwrap();
         library(root.path(), "alpha", &[]);
         library(root.path(), "beta", &["delta"]);
@@ -221,10 +217,9 @@ mod tests {
             .unwrap();
 
         let includes = dependencies.include_dirs_for(beta);
-        assert_eq!(includes.len(), 3);
+        assert_eq!(includes.len(), 2, "{includes:?}");
         assert!(includes[0].ends_with("beta/include"));
         assert!(includes[1].ends_with("delta/include"));
-        assert!(includes[2].ends_with("alpha/include"));
     }
 
     #[test]
