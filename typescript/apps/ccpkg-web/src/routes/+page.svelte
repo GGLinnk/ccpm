@@ -1,7 +1,7 @@
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
-	import { search } from '$lib/search.svelte';
-	import PackageCard from '$lib/components/PackageCard.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import { search } from '#lib/search.svelte.js';
+	import PackageCard from '#lib/components/PackageCard.svelte';
 
 	let { data } = $props();
 

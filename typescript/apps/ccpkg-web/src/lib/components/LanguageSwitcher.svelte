@@ -1,6 +1,6 @@
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
-	import { locales, getLocale, setLocale, isLocale } from '$lib/paraglide/runtime';
+	import * as m from '#lib/paraglide/messages.js';
+	import { locales, getLocale, setLocale, isLocale } from '#lib/paraglide/runtime.js';
 
 	const names: Record<string, string> = {
 		en: 'English',

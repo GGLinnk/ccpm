@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import { resolve } from '$app/paths';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { ArrowLeft } from '@steeze-ui/heroicons';
-	import OriginBadge from '$lib/components/OriginBadge.svelte';
+	import OriginBadge from '#lib/components/OriginBadge.svelte';
 
 	let { data } = $props();
 

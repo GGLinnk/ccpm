@@ -1,15 +1,15 @@
 <script lang="ts">
 	import '../app.css';
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { MagnifyingGlass } from '@steeze-ui/heroicons';
-	import { search } from '$lib/search.svelte';
-	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
-	import OfflineBanner from '$lib/components/OfflineBanner.svelte';
-	import OfflineScreen from '$lib/components/OfflineScreen.svelte';
-	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { search } from '#lib/search.svelte.js';
+	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
+	import OfflineBanner from '#lib/components/OfflineBanner.svelte';
+	import OfflineScreen from '#lib/components/OfflineScreen.svelte';
+	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
 	let { data, children } = $props();
 

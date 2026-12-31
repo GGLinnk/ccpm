@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { ArchiveBox, ArrowPath, ShieldCheck } from '@steeze-ui/heroicons';
-	import type { Origin, OriginSource } from '$lib/api';
+	import type { Origin, OriginSource } from '#lib/api.js';
 
 	let {
 		origin,

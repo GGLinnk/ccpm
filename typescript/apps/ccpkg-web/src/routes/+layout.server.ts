@@ -1,5 +1,5 @@
-import { isRegistryOnline } from '$lib/api';
-import { canonicalUrl } from '$lib/registry';
+import { isRegistryOnline } from '#lib/api.js';
+import { canonicalUrl } from '#lib/registry.js';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async () => {

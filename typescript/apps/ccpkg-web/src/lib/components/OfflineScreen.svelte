@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { SignalSlash } from '@steeze-ui/heroicons';
-	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
-	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
+	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
 	// Retry backoff: 10 probes 5s apart, then 5 at 10s, 2 at 20s, then 60s forever.
 	const SCHEDULE: { interval: number; count: number }[] = [
