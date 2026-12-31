@@ -1,86 +1,13 @@
 //! Resolution held to what a lockfile records.
 
+mod support;
+
 use std::path::Path;
 
-use ccpm_backend::{PackageBackend, PackageMeta, PinnedPackage, Result as BackendResult};
-use ccpm_core::{BackendKind, Target};
+use ccpm_core::Target;
 use ccpm_manifest::{LockedSource, Lockfile, Manifest};
 use ccpm_resolver::{Error, LockedPackageUnavailable, Result, resolve, resolve_from_lock};
-
-/// A package source offering one version of each of its packages, and what is installed from it.
-struct Source {
-    offered: Vec<PackageMeta>,
-    installed: Vec<PinnedPackage>,
-    /// Whether it can be reached to say what it offers.
-    reachable: bool,
-}
-
-impl Source {
-    /// A source offering these packages, none of which is installed.
-    fn offering(offered: Vec<PackageMeta>) -> Self {
-        Source {
-            offered,
-            installed: Vec::new(),
-            reachable: true,
-        }
-    }
-
-    /// The same source with these copies installed.
-    fn holding(mut self, installed: &[PackageMeta]) -> Self {
-        self.installed = installed
-            .iter()
-            .map(|meta| PinnedPackage {
-                name: meta.name.clone(),
-                version: meta.version.clone(),
-                checksum: meta.checksum.clone(),
-            })
-            .collect();
-        self
-    }
-}
-
-impl PackageBackend for Source {
-    fn kind(&self) -> BackendKind {
-        BackendKind::native()
-    }
-    fn refresh_indexes(&self) -> BackendResult<()> {
-        Ok(())
-    }
-    fn search(&self, _query: &str) -> BackendResult<Vec<PackageMeta>> {
-        Ok(Vec::new())
-    }
-    fn resolved_meta(&self, name: &str) -> BackendResult<Option<PackageMeta>> {
-        if !self.reachable {
-            return Err(ccpm_backend::Error::Plugin {
-                message: format!("the source cannot say what it offers of {name}"),
-            });
-        }
-        Ok(self.offered.iter().find(|meta| meta.name == name).cloned())
-    }
-    fn installed(&self, name: &str) -> BackendResult<Option<PinnedPackage>> {
-        Ok(self
-            .installed
-            .iter()
-            .find(|copy| copy.name == name)
-            .cloned())
-    }
-    fn ensure_installed(&self, _packages: &[String]) -> BackendResult<()> {
-        Ok(())
-    }
-    fn install(&self, _packages: &[PinnedPackage]) -> BackendResult<()> {
-        Ok(())
-    }
-}
-
-/// A package as a source offers it, its checksum made from its version.
-fn offered(name: &str, version: &str, depends: &[&str]) -> PackageMeta {
-    PackageMeta {
-        name: name.to_owned(),
-        version: version.to_owned(),
-        checksum: Some(format!("sum-of-{version}")),
-        depends: depends.iter().map(|name| (*name).to_owned()).collect(),
-    }
-}
+use support::{Source, offered};
 
 /// An application with these `[dependencies]` lines.
 fn application(dependencies: &str) -> Manifest {
