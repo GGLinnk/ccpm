@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "ccpkg-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-backend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "serde",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-build"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-ccpkg"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-checksum",
  "ccpm-http",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-checksum"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base16ct",
  "sha2",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -274,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "semver",
  "serde",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "graviola",
  "pkcs1",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-logging"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "thiserror",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-manifest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "serde",
@@ -321,7 +321,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-pacman"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-checksum",
  "ccpm-http",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-plugin-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-resolver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-toolchain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "serde",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "ccpm-workspace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "ccpm-manifest",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "dkpm-backend"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-backend",
  "ccpm-core",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "dkpm-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "ccpm-backend",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "dkpm-toolchain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "ccpm-toolchain",

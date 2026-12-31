@@ -60,8 +60,8 @@ mod tests {
     const DKPM_MANIFEST: &str = "\
 [plugin]
 name = \"dkpm\"
-version = \"0.1.0\"
-protocol-version = 1
+version = \"0.2.0\"
+protocol-version = 2
 targets = [\"switch\"]
 capabilities = [\"package\", \"build\", \"packaging\", \"debug\"]
 ";
@@ -70,8 +70,8 @@ capabilities = [\"package\", \"build\", \"packaging\", \"debug\"]
     fn parses_every_field() {
         let manifest = PluginManifest::from_toml_str(DKPM_MANIFEST).unwrap();
         assert_eq!(manifest.name, "dkpm");
-        assert_eq!(manifest.version, "0.1.0");
-        assert_eq!(manifest.protocol_version, 1);
+        assert_eq!(manifest.version, "0.2.0");
+        assert_eq!(manifest.protocol_version, 2);
         assert_eq!(manifest.targets, [Target::new("switch").unwrap()]);
         assert_eq!(manifest.capabilities.len(), 4);
         assert!(manifest.capabilities.contains(&Capability::Packaging));

@@ -21,4 +21,4 @@ pub use reply::{Reply, Response};
 pub use request::Request;
 
 /// The host/plugin protocol version this build of ccpm speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;

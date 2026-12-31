@@ -3,7 +3,7 @@ resolver = "3"
 members = ["rust/apps/*", "rust/crates/*", "rust/plugins/dkpm/*", "rust/providers/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["GGLinnk"]
 license = "MIT"
@@ -15,23 +15,23 @@ unsafe_code = "forbid"
 [workspace.dependencies]
 anyhow = "1.0.103"
 base64 = "0.23.1"
-ccpm-backend = { version = "0.1.0", path = "rust/crates/ccpm-backend" }
-ccpm-build = { version = "0.1.0", path = "rust/crates/ccpm-build" }
-ccpm-ccpkg = { version = "0.1.0", path = "rust/providers/ccpkg" }
-ccpm-checksum = { version = "0.1.0", path = "rust/crates/ccpm-checksum" }
-ccpm-core = { version = "0.1.0", path = "rust/crates/ccpm-core" }
-ccpm-http = { version = "0.1.0", path = "rust/crates/ccpm-http" }
-ccpm-logging = { version = "0.1.0", path = "rust/crates/ccpm-logging" }
-ccpm-manifest = { version = "0.1.0", path = "rust/crates/ccpm-manifest" }
-ccpm-pacman = { version = "0.1.0", path = "rust/providers/pacman" }
-ccpm-plugin = { version = "0.1.0", path = "rust/crates/ccpm-plugin" }
-ccpm-plugin-protocol = { version = "0.1.0", path = "rust/crates/ccpm-plugin-protocol" }
-ccpm-resolver = { version = "0.1.0", path = "rust/crates/ccpm-resolver" }
-ccpm-toolchain = { version = "0.1.0", path = "rust/crates/ccpm-toolchain" }
-ccpm-workspace = { version = "0.1.0", path = "rust/crates/ccpm-workspace" }
+ccpm-backend = { version = "0.2.0", path = "rust/crates/ccpm-backend" }
+ccpm-build = { version = "0.2.0", path = "rust/crates/ccpm-build" }
+ccpm-ccpkg = { version = "0.2.0", path = "rust/providers/ccpkg" }
+ccpm-checksum = { version = "0.2.0", path = "rust/crates/ccpm-checksum" }
+ccpm-core = { version = "0.2.0", path = "rust/crates/ccpm-core" }
+ccpm-http = { version = "0.2.0", path = "rust/crates/ccpm-http" }
+ccpm-logging = { version = "0.2.0", path = "rust/crates/ccpm-logging" }
+ccpm-manifest = { version = "0.2.0", path = "rust/crates/ccpm-manifest" }
+ccpm-pacman = { version = "0.2.0", path = "rust/providers/pacman" }
+ccpm-plugin = { version = "0.2.0", path = "rust/crates/ccpm-plugin" }
+ccpm-plugin-protocol = { version = "0.2.0", path = "rust/crates/ccpm-plugin-protocol" }
+ccpm-resolver = { version = "0.2.0", path = "rust/crates/ccpm-resolver" }
+ccpm-toolchain = { version = "0.2.0", path = "rust/crates/ccpm-toolchain" }
+ccpm-workspace = { version = "0.2.0", path = "rust/crates/ccpm-workspace" }
 clap = { version = "4.6.1", features = ["derive", "env"] }
-dkpm-backend = { version = "0.1.0", path = "rust/plugins/dkpm/dkpm-backend" }
-dkpm-toolchain = { version = "0.1.0", path = "rust/plugins/dkpm/dkpm-toolchain" }
+dkpm-backend = { version = "0.2.0", path = "rust/plugins/dkpm/dkpm-backend" }
+dkpm-toolchain = { version = "0.2.0", path = "rust/plugins/dkpm/dkpm-toolchain" }
 flate2 = "1.1.9"
 home = "0.5.9"
 rayon = "1.12.0"
