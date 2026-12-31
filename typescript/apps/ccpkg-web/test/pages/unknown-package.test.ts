@@ -17,7 +17,7 @@ describe('an unpublished package', () => {
 	afterAll(async () => {
 		await app.close();
 		await registry.stop();
-	});
+	}, START_LIMIT_MS);
 
 	test(
 		'answers 404 with the error page',

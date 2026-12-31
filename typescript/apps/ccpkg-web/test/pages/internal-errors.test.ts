@@ -28,7 +28,7 @@ describe('a package list the registry cannot give', () => {
 	afterAll(async () => {
 		await app.close();
 		await registry.stop();
-	});
+	}, START_LIMIT_MS);
 
 	test.each([
 		{ answer: 'status' as const, detail: '500', leaks: ['responded', 'answered', '/api/v1/'] },
@@ -63,7 +63,7 @@ describe('an unreachable registry', () => {
 
 	afterEach(() => log.restore());
 
-	afterAll(() => app.close());
+	afterAll(() => app.close(), START_LIMIT_MS);
 
 	test(
 		'leaves the offline screen without the connection error, which the server logs',

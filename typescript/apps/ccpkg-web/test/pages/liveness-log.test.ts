@@ -42,13 +42,13 @@ describe('failed liveness checks', () => {
 		registry.healthy = true;
 		page?.view.close();
 		page = await openBrowserPage();
-	});
+	}, PAGE_LIMIT_MS);
 
 	afterAll(async () => {
 		page?.view.close();
 		await app.close();
 		await registry.stop();
-	});
+	}, START_LIMIT_MS);
 
 	test(
 		'are logged by an open page, which reports the registry offline',

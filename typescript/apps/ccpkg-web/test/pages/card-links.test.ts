@@ -35,13 +35,13 @@ describe('package cards', () => {
 	beforeEach(async () => {
 		page?.view.close();
 		page = await openBrowserPage();
-	});
+	}, PAGE_LIMIT_MS);
 
 	afterAll(async () => {
 		page?.view.close();
 		await app.close();
 		await registry.stop();
-	});
+	}, START_LIMIT_MS);
 
 	test(
 		'hydrate the server markup without a mismatch',

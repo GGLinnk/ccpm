@@ -18,7 +18,7 @@ describe('document icons', () => {
 	afterAll(async () => {
 		await app.close();
 		await registry.stop();
-	});
+	}, START_LIMIT_MS);
 
 	test(
 		'are all served as images',
