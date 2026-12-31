@@ -17,12 +17,11 @@ use crate::validate::check_record;
 
 /// The data directory of a running registry.
 ///
-/// Cloning shares the write lock, so every clone serializes its index
-/// read-modify-write sequences against the others (the HTTP request loop
-/// publishing or yanking, and the background mirror worker). Reads stay
-/// lock-free: writes land atomically (write a temp file, then rename it over
-/// the target), so a reader observes either the old file or the new one,
-/// never a partially written one.
+/// Cloning shares the write lock, so every clone serializes its index read-modify-write sequences.
+/// Publishes, yanks and the mirror worker are such clones.
+///
+/// Reads stay lock-free: a write lands by renaming a temporary file over its target.
+/// A reader therefore observes the old file or the new one, never a partly written one.
 #[derive(Debug, Clone)]
 pub struct Storage {
     root: PathBuf,
@@ -404,6 +403,34 @@ mod tests {
             .map(|record| record.name)
             .collect();
         assert_eq!(names, ["foo", "foo"]);
+    }
+
+    #[test]
+    fn a_reader_beside_a_writer_meets_no_write_half_done() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let storage = Storage::open(temp.path()).unwrap();
+        storage
+            .add_version(record("switch-glm", "1.0.0"), b"a")
+            .unwrap();
+
+        thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                for index in 1..64u32 {
+                    storage
+                        .add_version(record("switch-glm", &format!("1.0.{index}")), b"a")
+                        .unwrap();
+                }
+            });
+            while !writer.is_finished() {
+                assert!(!storage.read_index("switch-glm").unwrap().is_empty());
+                assert!(
+                    storage
+                        .open_archive("switch-glm", "1.0.0")
+                        .unwrap()
+                        .is_some()
+                );
+            }
+        });
     }
 
     // The write lock must serialize concurrent read-modify-write sequences;
