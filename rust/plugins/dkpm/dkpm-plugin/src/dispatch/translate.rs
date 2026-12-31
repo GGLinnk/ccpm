@@ -30,6 +30,7 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
         Request::EnsureInstalled { packages } => {
             done(capabilities.package.ensure_installed(packages))
         }
+        Request::Install { packages } => done(capabilities.package.install(packages)),
         Request::ToolchainInfo { target } => {
             let provided = provided_targets();
             if !provided.contains(target) {
@@ -128,7 +129,8 @@ mod tests {
 
     use ccpm_backend::{
         BuildBackend, CompileLanguage, CompileUnit, DebugBackend, Diagnostic, Error, LinkSpec,
-        PackageBackend, PackageMeta, PackageRequest, PackagingBackend, Result as BackendResult,
+        PackageBackend, PackageMeta, PackageRequest, PackagingBackend, PinnedPackage,
+        Result as BackendResult,
     };
     use ccpm_core::{BackendKind, Target};
     use ccpm_toolchain::Toolchain;
@@ -183,11 +185,23 @@ mod tests {
         fn resolved_meta(&self, _name: &str) -> BackendResult<Option<PackageMeta>> {
             Ok(None)
         }
-        fn installed(&self, name: &str) -> BackendResult<bool> {
-            Ok(name == "present")
+        fn installed(&self, name: &str) -> BackendResult<Option<PinnedPackage>> {
+            Ok((name == "present").then(installed_copy))
         }
         fn ensure_installed(&self, _packages: &[String]) -> BackendResult<()> {
             Ok(())
+        }
+        fn install(&self, packages: &[PinnedPackage]) -> BackendResult<()> {
+            if packages == [installed_copy()] {
+                return Ok(());
+            }
+            Err(Error::MissingPackages {
+                packages: packages
+                    .iter()
+                    .map(|package| package.name.clone())
+                    .collect(),
+                install_command: String::new(),
+            })
         }
     }
 
@@ -264,6 +278,15 @@ mod tests {
         }
     }
 
+    /// The package the stub has installed.
+    fn installed_copy() -> PinnedPackage {
+        PinnedPackage {
+            name: "present".to_owned(),
+            version: "1.0.0-1".to_owned(),
+            checksum: None,
+        }
+    }
+
     /// The toolchain query for a target.
     fn toolchain_of(target: &str) -> Request {
         Request::ToolchainInfo {
@@ -303,7 +326,18 @@ mod tests {
             },
             &capabilities(),
         );
-        assert_eq!(present, Ok(Reply::Installed(true)));
+        assert_eq!(present, Ok(Reply::Installed(Some(installed_copy()))));
+    }
+
+    #[test]
+    fn an_exact_install_is_made_by_the_package_backend_without_a_toolchain() {
+        let made = dispatch(
+            &Request::Install {
+                packages: vec![installed_copy()],
+            },
+            &capabilities_without_toolchain(),
+        );
+        assert_eq!(made, Ok(Reply::Done));
     }
 
     #[test]
@@ -411,7 +445,7 @@ mod tests {
             },
             &capabilities_without_toolchain(),
         );
-        assert_eq!(response, Ok(Reply::Installed(true)));
+        assert_eq!(response, Ok(Reply::Installed(Some(installed_copy()))));
     }
 
     #[test]

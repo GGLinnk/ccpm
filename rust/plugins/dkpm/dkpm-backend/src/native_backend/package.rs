@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use ccpm_backend::{Error, PackageBackend, PackageMeta, Result};
+use ccpm_backend::{Error, PackageBackend, PackageMeta, PinnedPackage, Result};
 use ccpm_core::BackendKind;
 use ccpm_http::ByteLimit;
 use ccpm_pacman::{InstallPrefix, PackageDesc, PacmanClient, Repository, ResolveRequest};
@@ -86,8 +86,17 @@ impl PackageBackend for NativePackageBackend {
         self.with_index(|client| Ok(client.descriptor(name).map(to_meta)))
     }
 
-    fn installed(&self, name: &str) -> Result<bool> {
-        self.state().client.installed(name).map_err(provider_error)
+    fn installed(&self, name: &str) -> Result<Option<PinnedPackage>> {
+        let installed = self
+            .state()
+            .client
+            .installed_package(name)
+            .map_err(provider_error)?;
+        Ok(installed.map(|package| PinnedPackage {
+            name: package.name,
+            version: package.version,
+            checksum: Some(package.sha256),
+        }))
     }
 
     fn ensure_installed(&self, packages: &[String]) -> Result<()> {
@@ -100,6 +109,41 @@ impl PackageBackend for NativePackageBackend {
             Ok(())
         })
     }
+
+    fn install(&self, packages: &[PinnedPackage]) -> Result<()> {
+        if packages.is_empty() {
+            return Ok(());
+        }
+        self.with_index(|client| {
+            for package in packages {
+                require_offered(client.descriptor(&package.name), package)?;
+            }
+            let names: Vec<String> = packages
+                .iter()
+                .map(|package| package.name.clone())
+                .collect();
+            client.install_exact(&names).map_err(provider_error)?;
+            Ok(())
+        })
+    }
+}
+
+/// Refuse to install a version the index does not hold.
+fn require_offered(offered: Option<&PackageDesc>, wanted: &PinnedPackage) -> Result<()> {
+    let holds = offered.is_some_and(|desc| {
+        wanted.matches(&PinnedPackage {
+            name: desc.name.clone(),
+            version: desc.version.clone(),
+            checksum: Some(desc.sha256.clone()),
+        })
+    });
+    if holds {
+        return Ok(());
+    }
+    Err(Error::PackageNotOffered {
+        package: wanted.name.clone(),
+        version: wanted.version.clone(),
+    })
 }
 
 /// The devkitPro repositories: the shared-library repo and the host repo.
@@ -148,6 +192,7 @@ fn provider_error(source: ccpm_pacman::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::thread;
 
     use super::*;
@@ -181,13 +226,62 @@ mod tests {
         });
         assert!(panicked.is_err());
 
-        assert!(!backend.installed("switch-glm").unwrap());
+        assert!(backend.installed("switch-glm").unwrap().is_none());
+    }
+
+    #[test]
+    fn only_the_version_the_index_holds_is_installed() {
+        let desc = PackageDesc {
+            name: "switch-glm".to_owned(),
+            version: "1.1.0-1".to_owned(),
+            file_name: "switch-glm-1.1.0-1-any.pkg.tar.zst".to_owned(),
+            sha256: "0".repeat(64),
+            groups: Vec::new(),
+            depends: Vec::new(),
+        };
+        let wanted = |version: &str, checksum: String| PinnedPackage {
+            name: "switch-glm".to_owned(),
+            version: version.to_owned(),
+            checksum: Some(checksum),
+        };
+
+        assert!(require_offered(Some(&desc), &wanted("1.1.0-1", "0".repeat(64))).is_ok());
+        for refused in [
+            wanted("1.0.0-1", "0".repeat(64)),
+            wanted("1.1.0-1", "1".repeat(64)),
+        ] {
+            assert!(matches!(
+                require_offered(Some(&desc), &refused),
+                Err(Error::PackageNotOffered { .. }),
+            ));
+        }
+        assert!(require_offered(None, &wanted("1.1.0-1", "0".repeat(64))).is_err());
+    }
+
+    #[test]
+    fn a_package_the_ledger_records_is_installed_at_its_version() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let prefix = temp.path().join("prefix");
+        fs::create_dir_all(prefix.join(".ccpm-pacman")).unwrap();
+        fs::write(
+            prefix.join(".ccpm-pacman").join("installed.json"),
+            r#"{"libnx":{"name":"libnx","version":"4.12.0-1","sha256":"c695"}}"#,
+        )
+        .unwrap();
+        let backend = NativePackageBackend::new(prefix).unwrap();
+
+        let installed = backend.installed("libnx").unwrap().unwrap();
+
+        assert_eq!(
+            (installed.version.as_str(), installed.checksum.as_deref()),
+            ("4.12.0-1", Some("c695")),
+        );
     }
 
     #[test]
     fn nothing_is_installed_in_a_fresh_prefix() {
         let temp = tempfile::TempDir::new().unwrap();
         let backend = NativePackageBackend::new(temp.path().join("prefix")).unwrap();
-        assert!(!backend.installed("switch-glm").unwrap());
+        assert!(backend.installed("switch-glm").unwrap().is_none());
     }
 }
