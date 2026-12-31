@@ -22,6 +22,9 @@ pub enum Error {
     IndexEncoding {
         /// The index file that failed to decode.
         url: String,
+        /// Where the decoding failed.
+        #[source]
+        source: std::string::FromUtf8Error,
     },
 
     /// A sparse-index file held a malformed record.

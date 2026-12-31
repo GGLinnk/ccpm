@@ -37,7 +37,8 @@ impl CcpkgClient {
         let url = self.registry.index_url(name);
         match self.http.get_optional(&url, INDEX_RESPONSE_LIMIT)? {
             Some(bytes) => {
-                let text = String::from_utf8(bytes).map_err(|_| Error::IndexEncoding { url })?;
+                let text = String::from_utf8(bytes)
+                    .map_err(|source| Error::IndexEncoding { url, source })?;
                 parse_index_file(&text)
             }
             None => Ok(Vec::new()),
