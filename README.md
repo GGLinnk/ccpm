@@ -22,6 +22,7 @@ devkitPro and the Nintendo Switch are the first supported target.
 - Workspaces: members built together or by name, with one lockfile and one `target` directory,
   and the profiles, targets and `{ workspace = true }` values of their root.
 - Libraries from a local path, built as static archives or compiled into the application.
+- Build features and optional dependencies, in the model of cargo.
 - devkitPro portlibs as versioned dependencies, installed when a build needs them.
 - A subprocess plugin system that adds toolchains and targets without rebuilding ccpm.
 - devkitPro support: install the toolchain, build, and package a Switch `.nro`.
@@ -93,6 +94,39 @@ Installing a package names the installed version it replaces.
 
 `--locked`, or `CCPM_LOCKED=true`, makes `build`, `run` and `update` fail rather than change the file.
 A CI uses it to hold a project to the lockfile it committed.
+
+## Features of a package
+
+A package declares features and optional dependencies in `ccpm.toml`, as a cargo package does:
+
+```toml
+[dependencies]
+switch-curl = { optional = true, links = "curl" }
+netlib = { path = "netlib", default-features = false, features = ["tls"] }
+
+[features]
+default = ["logging"]
+logging = []
+online = ["dep:switch-curl", "netlib/http2"]
+```
+
+Each active feature of a package is a define of its own sources: `online` is `CCPM_FEATURE_ONLINE`.
+The sources that include its headers do not see it.
+A name reads there in capitals, with `_` for every other character than an ASCII letter or digit.
+An optional dependency nothing names with `dep:` is a feature of the same name.
+
+`build`, `run` and `tree` take the features of the packages they operate on:
+
+| Option | Variable | Effect |
+| --- | --- | --- |
+| `-F`, `--features` | `CCPM_FEATURES` | Activate these features; `package/feature` names another package. |
+| `--all-features` | `CCPM_ALL_FEATURES` | Activate every feature. |
+| `--no-default-features` | `CCPM_NO_DEFAULT_FEATURES` | Leave `default` off. |
+
+`ccpm.lock` records what every feature needs, so choosing features never changes it.
+An optional dependency is installed and built only when an active feature asks for it.
+A feature may not include itself, even through others.
+Registry packages declare no features, and the features asked of a Git dependency have no effect yet.
 
 ## Downloads
 
