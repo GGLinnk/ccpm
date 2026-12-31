@@ -15,6 +15,7 @@
 	];
 
 	const COUNTDOWN_STEP_MS = 1000;
+	const LONGEST_WAIT_SECONDS = Math.max(...SCHEDULE.map((phase) => phase.waitSeconds));
 
 	/** Seconds to wait before the probe numbered `attempt` (zero-based). */
 	const intervalFor = (attempt: number): number => {
@@ -73,8 +74,13 @@
 		class="flex items-center justify-center gap-2 p-4 text-xs text-stone-400 dark:text-stone-600"
 	>
 		<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"></span>
-		<span>
-			{checking ? m.offline_checking() : m.offline_next_attempt({ seconds })}
+		<!-- The unseen texts hold the width of the widest state, so the line stays put as its text changes. -->
+		<span class="grid tabular-nums *:col-start-1 *:row-start-1">
+			<span class="invisible" aria-hidden="true">{m.offline_checking()}</span>
+			<span class="invisible" aria-hidden="true">
+				{m.offline_next_attempt({ seconds: LONGEST_WAIT_SECONDS })}
+			</span>
+			<span>{checking ? m.offline_checking() : m.offline_next_attempt({ seconds })}</span>
 		</span>
 	</div>
 </div>
