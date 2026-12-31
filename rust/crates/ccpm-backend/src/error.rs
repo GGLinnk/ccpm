@@ -15,6 +15,10 @@ pub enum Error {
         capability: &'static str,
     },
 
+    /// The backend has no toolchain installed.
+    #[error("the toolchain is not installed")]
+    ToolchainNotInstalled,
+
     /// One or more required packages are not installed.
     #[error("required packages are not installed")]
     MissingPackages {

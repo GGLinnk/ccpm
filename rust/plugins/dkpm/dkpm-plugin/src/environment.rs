@@ -35,6 +35,7 @@ impl Environment {
         let package =
             NativePackageBackend::new(prefix).context("preparing the devkitPro package backend")?;
         let toolchain = Devkitpro::discover()
+            .inspect_err(|error| tracing::debug!(%error, "serving without a toolchain"))
             .ok()
             .map(|devkitpro| ToolchainBackends::from_install(&devkitpro));
         Ok(Environment { package, toolchain })

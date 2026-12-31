@@ -39,9 +39,17 @@ impl PluginConnection {
 
     /// Send one capability request and await its reply.
     pub(crate) fn call(&mut self, request: &Request) -> Result<Reply, BackendError> {
+        self.exchange(request)?.map_err(backend_error)
+    }
+
+    /// Send one request and await the plugin's answer, a failure kept as the plugin sent it.
+    ///
+    /// # Errors
+    ///
+    /// Only the exchange itself fails here.
+    pub(crate) fn exchange(&mut self, request: &Request) -> Result<Response, BackendError> {
         write_message(&mut self.writer, request).map_err(transport_error)?;
-        let response: Response = read_message(&mut self.reader).map_err(transport_error)?;
-        response.map_err(backend_error)
+        read_message(&mut self.reader).map_err(transport_error)
     }
 }
 
@@ -53,8 +61,9 @@ fn transport_error(error: ccpm_plugin_protocol::Error) -> BackendError {
 }
 
 /// Reconstruct a backend error from the plugin's structured wire error.
-fn backend_error(remote: RemoteError) -> BackendError {
+pub(crate) fn backend_error(remote: RemoteError) -> BackendError {
     match remote {
+        RemoteError::ToolchainNotInstalled => BackendError::ToolchainNotInstalled,
         RemoteError::MissingPackages {
             packages,
             install_command,

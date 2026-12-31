@@ -90,9 +90,10 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
 fn require_toolchain<'a>(
     capabilities: &'a Capabilities<'_>,
 ) -> core::result::Result<&'a ToolchainCapabilities<'a>, RemoteError> {
-    capabilities.toolchain.as_ref().ok_or_else(|| {
-        RemoteError::failed("devkitPro toolchain not installed; run `ccpm toolchain install`")
-    })
+    capabilities
+        .toolchain
+        .as_ref()
+        .ok_or(RemoteError::ToolchainNotInstalled)
 }
 
 /// Map a no-value backend result onto a reply.
@@ -108,6 +109,7 @@ fn artifact(result: ccpm_backend::Result<PathBuf>) -> Response {
 /// Convert a backend error into the structured wire error type.
 fn remote_error(error: ccpm_backend::Error) -> RemoteError {
     match error {
+        ccpm_backend::Error::ToolchainNotInstalled => RemoteError::ToolchainNotInstalled,
         ccpm_backend::Error::MissingPackages {
             packages,
             install_command,
@@ -326,9 +328,6 @@ mod tests {
     #[test]
     fn build_requests_fail_clearly_without_a_toolchain() {
         let response = dispatch(&Request::ToolchainInfo, &capabilities_without_toolchain());
-        assert!(matches!(
-            response,
-            Err(RemoteError::Failed { message }) if message.contains("not installed"),
-        ));
+        assert_eq!(response, Err(RemoteError::ToolchainNotInstalled));
     }
 }

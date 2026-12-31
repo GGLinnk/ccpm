@@ -9,10 +9,10 @@ use ccpm_backend::{
     PackagingBackend,
 };
 use ccpm_core::BackendKind;
-use ccpm_plugin_protocol::{Reply, Request};
+use ccpm_plugin_protocol::{RemoteError, Reply, Request};
 use ccpm_toolchain::ToolchainDescription;
 
-use crate::connection::PluginConnection;
+use crate::connection::{PluginConnection, backend_error};
 use crate::error::{Error, Result};
 
 /// A backend served by a plugin running as a child process.
@@ -29,7 +29,8 @@ pub struct ProcessBackend {
 struct Inner {
     connection: Mutex<PluginConnection>,
     backend: BackendKind,
-    toolchain: Option<ToolchainDescription>,
+    /// `None` when the plugin has no toolchain, or why it could not describe one.
+    toolchain: core::result::Result<Option<ToolchainDescription>, RemoteError>,
     process: Mutex<Option<Child>>,
 }
 
@@ -70,22 +71,29 @@ impl ProcessBackend {
     }
 
     /// Complete the handshake over a connection and cache the toolchain.
+    ///
+    /// A plugin without a toolchain, or unable to describe it, still serves package operations.
     pub(crate) fn connect(
         mut connection: PluginConnection,
         backend: BackendKind,
         process: Option<Child>,
     ) -> Result<Self> {
         connection.handshake()?;
-        let toolchain = match connection.call(&Request::ToolchainInfo) {
-            Ok(Reply::Toolchain(description)) => Some(description),
+        let answer = connection
+            .exchange(&Request::ToolchainInfo)
+            .map_err(|source| Error::ToolchainQuery { source })?;
+        let toolchain = match answer {
+            Ok(Reply::Toolchain(description)) => Ok(Some(description)),
             Ok(other) => {
                 return Err(Error::Handshake {
                     reason: format!("expected a toolchain description, got {other:?}"),
                 });
             }
-            // The plugin has no toolchain installed yet; it can still serve
-            // package operations, so the connection stays usable.
-            Err(_) => None,
+            Err(RemoteError::ToolchainNotInstalled) => Ok(None),
+            Err(failure) => {
+                tracing::warn!(error = %failure, "the plugin could not describe its toolchain");
+                Err(failure)
+            }
         };
         Ok(ProcessBackend {
             inner: Arc::new(Inner {
@@ -99,9 +107,27 @@ impl ProcessBackend {
 
     /// The toolchain description the plugin reported at connection time.
     ///
-    /// `None` when the plugin has no toolchain installed yet.
+    /// `None` when the plugin has none installed, or could not describe it.
+    /// [`ProcessBackend::require_toolchain`] tells the two apart.
     pub fn toolchain(&self) -> Option<ToolchainDescription> {
-        self.inner.toolchain.clone()
+        match &self.inner.toolchain {
+            Ok(description) => description.clone(),
+            Err(_) => None,
+        }
+    }
+
+    /// The toolchain description, for an operation that cannot do without one.
+    ///
+    /// # Errors
+    ///
+    /// [`ccpm_backend::Error::ToolchainNotInstalled`] when the plugin has none,
+    /// otherwise the failure it reported when asked to describe it.
+    pub fn require_toolchain(&self) -> ccpm_backend::Result<ToolchainDescription> {
+        match &self.inner.toolchain {
+            Ok(Some(description)) => Ok(description.clone()),
+            Ok(None) => Err(ccpm_backend::Error::ToolchainNotInstalled),
+            Err(failure) => Err(backend_error(failure.clone())),
+        }
     }
 
     /// Send one request over the shared connection.
@@ -269,28 +295,37 @@ mod tests {
         }
     }
 
+    /// The handshake reply of a fake plugin.
+    fn ready() -> Ready {
+        Ready {
+            protocol_version: PROTOCOL_VERSION,
+            name: "fake".to_owned(),
+            version: "0.1.0".to_owned(),
+            targets: vec![Target::new("switch").unwrap()],
+            capabilities: Vec::new(),
+        }
+    }
+
     /// Connect a `ProcessBackend` to a fake plugin thread driven by `handler`.
     fn connect_fake(handler: impl Fn(Request) -> Response + Send + 'static) -> ProcessBackend {
+        connect_with_toolchain(Ok(Reply::Toolchain(sample_toolchain())), handler)
+    }
+
+    /// Connect to a fake plugin answering the toolchain query with `toolchain`.
+    fn connect_with_toolchain(
+        toolchain: Response,
+        handler: impl Fn(Request) -> Response + Send + 'static,
+    ) -> ProcessBackend {
         let (request_reader, request_writer) = pipe().unwrap();
         let (reply_reader, reply_writer) = pipe().unwrap();
         thread::spawn(move || {
             let mut input = request_reader;
             let mut output = reply_writer;
             let _hello: Hello = read_message(&mut input).unwrap();
-            write_message(
-                &mut output,
-                &Ready {
-                    protocol_version: PROTOCOL_VERSION,
-                    name: "fake".to_owned(),
-                    version: "0.1.0".to_owned(),
-                    targets: vec![Target::new("switch").unwrap()],
-                    capabilities: Vec::new(),
-                },
-            )
-            .unwrap();
+            write_message(&mut output, &ready()).unwrap();
             while let Ok(request) = read_message::<_, Request>(&mut input) {
                 let response: Response = if matches!(request, Request::ToolchainInfo) {
-                    Ok(Reply::Toolchain(sample_toolchain()))
+                    toolchain.clone()
                 } else {
                     handler(request)
                 };
@@ -352,6 +387,52 @@ mod tests {
             error,
             ccpm_backend::Error::Plugin { message } if message == "the index is offline",
         ));
+    }
+
+    #[test]
+    fn a_connection_lost_during_the_toolchain_query_fails_the_connection() {
+        let (request_reader, request_writer) = pipe().unwrap();
+        let (reply_reader, reply_writer) = pipe().unwrap();
+        thread::spawn(move || {
+            let mut input = request_reader;
+            let mut output = reply_writer;
+            let _hello: Hello = read_message(&mut input).unwrap();
+            write_message(&mut output, &ready()).unwrap();
+            // Both pipes close once the toolchain query has arrived.
+            let _query: Request = read_message(&mut input).unwrap();
+        });
+        let connection = PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
+
+        let connected =
+            ProcessBackend::connect(connection, BackendKind::new("fake").unwrap(), None);
+
+        assert!(connected.is_err());
+    }
+
+    #[test]
+    fn a_plugin_without_a_toolchain_says_so_and_stays_usable() {
+        let backend = connect_with_toolchain(Err(RemoteError::ToolchainNotInstalled), |_| {
+            Ok(Reply::Installed(true))
+        });
+
+        assert!(matches!(
+            backend.require_toolchain(),
+            Err(ccpm_backend::Error::ToolchainNotInstalled),
+        ));
+        assert!(backend.installed("switch-glm").unwrap());
+    }
+
+    #[test]
+    fn a_failure_to_describe_the_toolchain_keeps_its_cause_and_the_connection() {
+        let failure = Err(RemoteError::failed("the toolchain database is corrupt"));
+        let backend = connect_with_toolchain(failure, |_| Ok(Reply::Installed(true)));
+
+        assert!(matches!(
+            backend.require_toolchain(),
+            Err(ccpm_backend::Error::Plugin { message })
+                if message == "the toolchain database is corrupt",
+        ));
+        assert!(backend.installed("switch-glm").unwrap());
     }
 
     #[test]

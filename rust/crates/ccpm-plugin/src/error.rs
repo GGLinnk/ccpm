@@ -67,6 +67,14 @@ pub enum Error {
     #[error("plugin protocol exchange failed")]
     Protocol(#[from] ccpm_plugin_protocol::Error),
 
+    /// The toolchain query of a new connection got no answer.
+    #[error("querying the plugin's toolchain failed")]
+    ToolchainQuery {
+        /// The failed exchange.
+        #[source]
+        source: ccpm_backend::Error,
+    },
+
     /// A plugin's opening handshake was invalid or incomplete.
     #[error("plugin handshake failed: {reason}")]
     Handshake {

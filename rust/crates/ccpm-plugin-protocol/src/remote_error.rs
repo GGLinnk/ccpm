@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum RemoteError {
+    /// The plugin has no toolchain installed.
+    ToolchainNotInstalled,
     /// Required packages are not installed.
     MissingPackages {
         /// The packages that are missing.
@@ -47,6 +49,7 @@ impl RemoteError {
 impl fmt::Display for RemoteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            RemoteError::ToolchainNotInstalled => f.write_str("the toolchain is not installed"),
             RemoteError::MissingPackages { packages, .. } => write!(
                 f,
                 "required packages are not installed: {}",
@@ -64,6 +67,16 @@ impl std::error::Error for RemoteError {}
 mod tests {
     use super::*;
     use crate::frame::{read_message, write_message};
+
+    #[test]
+    fn a_missing_toolchain_survives_a_frame_round_trip() {
+        let mut buffer = Vec::new();
+        write_message(&mut buffer, &RemoteError::ToolchainNotInstalled).unwrap();
+
+        let mut cursor = buffer.as_slice();
+        let read: RemoteError = read_message(&mut cursor).unwrap();
+        assert_eq!(read, RemoteError::ToolchainNotInstalled);
+    }
 
     #[test]
     fn missing_packages_survives_a_frame_round_trip() {
