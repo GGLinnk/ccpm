@@ -11,6 +11,9 @@ pub(super) const DEFAULT_HEADER_TIMEOUT_SECONDS: u64 = 75;
 /// Largest request headers accepted, in bytes.
 pub(super) const DEFAULT_MAX_HEADER_BYTES: usize = 64 * 1024;
 
+/// Most header fields a request may hold.
+pub(super) const DEFAULT_MAX_HEADERS: usize = 100;
+
 /// Longest silence of a client sending a body, in seconds.
 pub(super) const DEFAULT_BODY_TIMEOUT_SECONDS: u64 = 30;
 

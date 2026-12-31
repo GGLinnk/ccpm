@@ -9,8 +9,8 @@ use crate::connection::constants::RATE_GRACE_SILENCES;
 use crate::connection::defaults::{
     DEFAULT_BODY_TIMEOUT_SECONDS, DEFAULT_DRAIN_TIMEOUT_SECONDS, DEFAULT_HEADER_TIMEOUT_SECONDS,
     DEFAULT_LINGER_TIMEOUT_SECONDS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_HEADER_BYTES,
-    DEFAULT_MIN_BODY_RATE, DEFAULT_STOP_TIMEOUT_SECONDS, DEFAULT_WRITE_TIMEOUT_SECONDS,
-    DRAIN_MARGIN_BYTES,
+    DEFAULT_MAX_HEADERS, DEFAULT_MIN_BODY_RATE, DEFAULT_STOP_TIMEOUT_SECONDS,
+    DEFAULT_WRITE_TIMEOUT_SECONDS, DRAIN_MARGIN_BYTES,
 };
 use crate::connection::drain_limits::DrainLimits;
 use crate::connection::limits::Limits;
@@ -33,6 +33,9 @@ pub struct ConnectionArgs {
     /// Largest request headers accepted, in bytes; 0 leaves the bound of the HTTP library.
     #[arg(long, env = "CCPKG_MAX_HEADER_BYTES", default_value_t = DEFAULT_MAX_HEADER_BYTES)]
     max_header_bytes: usize,
+    /// Most header fields a request may hold; 0 leaves the bound of the HTTP library.
+    #[arg(long, env = "CCPKG_MAX_HEADERS", default_value_t = DEFAULT_MAX_HEADERS)]
+    max_headers: usize,
     /// Longest silence of a client sending a body, in seconds; 0 waits without limit.
     #[arg(
         long,
@@ -97,6 +100,7 @@ impl ConnectionArgs {
             max_connections: (self.max_connections > 0).then_some(self.max_connections),
             header_timeout: seconds(self.header_timeout),
             max_header_bytes: (self.max_header_bytes > 0).then_some(self.max_header_bytes),
+            max_headers: (self.max_headers > 0).then_some(self.max_headers),
             pace: PaceLimits {
                 idle,
                 grace: idle
@@ -156,6 +160,7 @@ mod tests {
             "--max-connections=0",
             "--header-timeout=0",
             "--max-header-bytes=0",
+            "--max-headers=0",
             "--body-timeout=0",
             "--min-body-rate=0",
             "--write-timeout=0",
@@ -166,6 +171,7 @@ mod tests {
         assert_eq!(lifted.max_connections, None);
         assert_eq!(lifted.header_timeout, None);
         assert_eq!(lifted.max_header_bytes, None);
+        assert_eq!(lifted.max_headers, None);
         assert_eq!(lifted.pace.idle, None);
         assert_eq!(lifted.pace.min_rate, None);
         assert_eq!(lifted.write_timeout, None);

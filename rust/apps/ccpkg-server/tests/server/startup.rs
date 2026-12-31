@@ -54,6 +54,7 @@ fn every_limit_of_the_server_is_an_option_and_a_variable() {
         "max-connections",
         "header-timeout",
         "max-header-bytes",
+        "max-headers",
         "body-timeout",
         "min-body-rate",
         "write-timeout",

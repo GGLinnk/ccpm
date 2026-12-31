@@ -275,6 +275,22 @@ fn headers_past_their_limit_are_refused() {
 }
 
 #[test]
+fn more_header_fields_than_the_limit_are_refused() {
+    let registry = Registry::serve(&["--max-headers", "8"], &[]);
+    let fields = |count: usize| {
+        (0..count)
+            .map(|index| format!("X-{index}: a\r\n"))
+            .collect()
+    };
+    // Two fields are those of every request of the test.
+    let fitting: String = fields(6);
+    let past: String = fields(7);
+
+    assert_eq!(registry.exchange("GET /health", &fitting, b"").status, 200);
+    assert_eq!(registry.exchange("GET /health", &past, b"").status, 431);
+}
+
+#[test]
 fn a_client_that_takes_nothing_of_its_answer_is_cut() {
     let registry = Registry::serve(&["--write-timeout", "1"], &[]);
     let archive = "AAAA".repeat(4 * 1024 * 1024);

@@ -246,6 +246,7 @@ A refused request is answered at once, and what is left of its body is read away
 | `--max-connections` | 256 | Connections served at once, further clients waiting |
 | `--header-timeout` | 75 s | Wait for the headers of a request, an idle connection included |
 | `--max-header-bytes` | 64 KiB | Size of the headers of a request |
+| `--max-headers` | 100 | Header fields of a request |
 | `--body-timeout` | 30 s | Silence of a client sending a body |
 | `--min-body-rate` | 4096 bytes/s | Slowest publish body, judged after twice the silence limit |
 | `--write-timeout` | 60 s | Wait for a client to take part of an answer |
@@ -255,7 +256,7 @@ A refused request is answered at once, and what is left of its body is read away
 | `--stop-timeout` | 2 s | Wait for the requests under way once the server is asked to stop |
 
 Each option has its variable, `CCPKG_MAX_CONNECTIONS` for `--max-connections`.  
-0 lifts a limit, except that `--max-header-bytes 0` leaves the bound of the HTTP library and `--stop-timeout 0` stops at once.  
+0 lifts a limit; for `--max-header-bytes` and `--max-headers` it leaves the bound of the HTTP library, and `--stop-timeout 0` stops at once.  
 The requests of the mirror take `--mirror-connect-timeout`, 30 s, and `--mirror-idle-timeout`, 60 s.  
 A container host must give the server longer than `--stop-timeout` before it kills it.
 

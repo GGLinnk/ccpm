@@ -95,6 +95,9 @@ fn protocol(limits: &Limits) -> http1::Builder {
     if let Some(bytes) = limits.max_header_bytes {
         http.max_header_size(bytes);
     }
+    if let Some(count) = limits.max_headers {
+        http.max_headers(count);
+    }
     http
 }
 

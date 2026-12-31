@@ -13,6 +13,8 @@ pub(super) struct Limits {
     pub header_timeout: Option<Duration>,
     /// Largest request headers.
     pub max_header_bytes: Option<usize>,
+    /// Most header fields of a request.
+    pub max_headers: Option<usize>,
     /// The pace a request body is held to.
     pub pace: PaceLimits,
     /// Longest wait for a client to take part of an answer.
