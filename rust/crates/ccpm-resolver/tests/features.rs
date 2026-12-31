@@ -364,6 +364,69 @@ fn a_feature_of_a_git_dependency_is_accepted_while_nothing_fetches_it() {
 }
 
 #[test]
+fn two_packages_whose_features_give_one_define_are_refused_naming_both() {
+    for (first, first_feature, second, second_feature, define) in [
+        (
+            "net-lib",
+            "tls",
+            "net_lib",
+            "tls",
+            "CCPM_PACKAGE_NET_LIB_FEATURE_TLS",
+        ),
+        (
+            "a",
+            "feature_b",
+            "a_feature",
+            "b",
+            "CCPM_PACKAGE_A_FEATURE_FEATURE_B",
+        ),
+    ] {
+        // Refused whether or not the features are active, as within one package.
+        let tree = Tree::new(&format!(
+            "[dependencies]\n{first} = {{ path = \"{first}\" }}\n\
+             {second} = {{ path = \"{second}\" }}\n"
+        ))
+        .library(first, &format!("[features]\n{first_feature} = []\n"))
+        .library(second, &format!("[features]\n{second_feature} = []\n"));
+
+        let error = refusal(tree.activated(&FeatureRequest::default())).to_string();
+
+        let manifest = |package: &str| tree.root.path().join(package).join("ccpm.toml");
+        for expected in [
+            define.to_owned(),
+            format!("`{first_feature}` of {first}"),
+            format!("`{second_feature}` of {second}"),
+            manifest(first).display().to_string(),
+            manifest(second).display().to_string(),
+        ] {
+            assert!(error.contains(&expected), "{expected}: {error}");
+        }
+    }
+}
+
+#[test]
+fn two_directories_of_one_name_are_refused_for_their_name_before_their_defines() {
+    let tree =
+        Tree::new("[dependencies]\nnet = { path = \"net\" }\nother = { path = \"other\" }\n")
+            .library("net", "[features]\ntls = []\n")
+            .library("other", "[features]\ntls = []\n");
+    let manifest = tree.root.path().join("other").join("ccpm.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace("name = \"other\"", "name = \"Net\""),
+    )
+    .unwrap();
+
+    let refused = tree.lock(&source(&[]), &Lockfile::default());
+
+    assert!(
+        matches!(refused, Err(Error::PackageNameCollision { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_locked_package_nothing_active_needs_may_be_gone_and_keeps_its_entry() {
     let tree = Tree::new("[dependencies]\ncurl = { optional = true }\nzlib = {}\n");
     let held = tree

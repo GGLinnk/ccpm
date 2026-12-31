@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ccpm_core::Target;
+use ccpm_core::{Target, package_feature_define};
 use ccpm_manifest::{Dependency, FeatureTable, FeatureValue, MANIFEST_FILE_NAME, Manifest};
 
 use crate::error::{Error, Result};
 use crate::features::active_features::ActivePackage;
-use crate::features::{ActivationError, ActiveFeatures, FeatureRequest, FeatureRoot, Requester};
+use crate::features::{
+    ActivationError, ActiveFeatures, DefinedFeature, FeatureRequest, FeatureRoot, Requester,
+};
 
 /// Activate the features `request` asks of the `roots`, and everything they ask in turn.
 ///
@@ -19,6 +21,7 @@ use crate::features::{ActivationError, ActiveFeatures, FeatureRequest, FeatureRo
 /// # Errors
 ///
 /// A path dependency cannot be read, or a feature is asked of a package that does not have it.
+/// Features of two packages of the graph give one define, active or not.
 pub fn activate(
     roots: &[FeatureRoot<'_>],
     target: &Target,
@@ -37,7 +40,33 @@ pub fn activate(
             activation.value(package, &value, &Requester::CommandLine)?;
         }
     }
+    check_defines(&activation.packages)?;
     Ok(activation.active)
+}
+
+/// Refuse features of two packages that sources would see as one.
+fn check_defines(packages: &BTreeMap<String, Rc<Package>>) -> Result<()> {
+    let mut defined: BTreeMap<String, (&Package, &str)> = BTreeMap::new();
+    for package in packages.values() {
+        for (feature, _) in package.table.iter() {
+            let define = package_feature_define(&package.name, feature);
+            let Some((first, first_feature)) = defined.insert(define.clone(), (package, feature))
+            else {
+                continue;
+            };
+            // Two packages of one name are refused for that, where the graph is walked.
+            if first.name.to_lowercase() == package.name.to_lowercase() {
+                continue;
+            }
+            return Err(ActivationError::SharedDefine {
+                define,
+                first: Box::new(first.defined(first_feature)),
+                second: Box::new(package.defined(feature)),
+            }
+            .into());
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a value of `request` that no root can take.
@@ -149,6 +178,15 @@ impl Package {
     /// The requester a value written in this package's manifest has.
     fn requester(&self) -> Requester {
         Requester::Manifest(self.manifest_path())
+    }
+
+    /// The feature `name` of this package, as an error names it.
+    fn defined(&self, name: &str) -> DefinedFeature {
+        DefinedFeature {
+            package: self.name.clone(),
+            feature: name.to_owned(),
+            manifest: self.manifest_path(),
+        }
     }
 }
 

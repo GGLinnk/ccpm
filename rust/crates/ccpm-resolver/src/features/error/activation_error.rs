@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::features::error::Requester;
+use crate::features::error::{DefinedFeature, Requester};
 
 /// A request for features that the packages cannot meet.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -49,6 +49,20 @@ pub enum ActivationError {
         feature: String,
         /// The manifest of the package asked.
         manifest: PathBuf,
+    },
+
+    /// Features of two packages give one preprocessor define.
+    #[error(
+        "the features {first} and {second} would both be the define {define}, \
+         so no source could tell them apart; rename a package or a feature"
+    )]
+    SharedDefine {
+        /// The define both give.
+        define: String,
+        /// The feature of the package whose name comes first.
+        first: Box<DefinedFeature>,
+        /// The other one.
+        second: Box<DefinedFeature>,
     },
 
     /// A feature is asked of a registry package.

@@ -6,7 +6,7 @@ mod resolve;
 
 pub use error::{Error, LockedPackageUnavailable, Result, StatedRequirement};
 pub use features::{
-    ActivationError, ActiveFeatures, FeatureRequest, FeatureRoot, GraphFeatures, Requester,
-    activate, check_request,
+    ActivationError, ActiveFeatures, DefinedFeature, FeatureRequest, FeatureRoot, GraphFeatures,
+    Requester, activate, check_request,
 };
 pub use resolve::{pinned, resolve, resolve_from_lock};
