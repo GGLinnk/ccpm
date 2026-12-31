@@ -1,6 +1,6 @@
 //! Native packaging backend.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ccpm_backend::{AppMetadata, BuiltFile, PackageRequest, PackagingBackend, Result};
@@ -42,6 +42,15 @@ impl NativePackagingBackend {
         command
     }
 
+    /// The file of `extension` made on the way to the artifact of a package.
+    ///
+    /// Packages share their output directory, so each file is named after its package.
+    fn intermediate(request: &PackageRequest, extension: &str) -> PathBuf {
+        request
+            .output_dir
+            .join(format!("{}.{extension}", request.package_name))
+    }
+
     /// Build the `elf2nro` command line.
     fn nro_command(
         &self,
@@ -73,15 +82,13 @@ impl PackagingBackend for NativePackagingBackend {
     fn package(&self, request: &PackageRequest) -> Result<BuiltFile> {
         let mut runs = ToolRuns::default();
         // Write the NACP metadata blob.
-        let nacp = request
-            .output_dir
-            .join(format!("{}.nacp", request.package_name));
+        let nacp = Self::intermediate(request, "nacp");
         runs.run(&mut self.nacp_command(&request.metadata, &nacp), "nacptool")?;
 
         // Build the romfs image when the package ships a bundle directory.
         let romfs = match &request.bundle_dir {
             Some(bundle_dir) => {
-                let image = request.output_dir.join("romfs.bin");
+                let image = Self::intermediate(request, "romfs");
                 runs.run(&mut self.romfs_command(bundle_dir, &image), "build_romfs")?;
                 Some(image)
             }
@@ -93,9 +100,7 @@ impl PackagingBackend for NativePackagingBackend {
             .icon
             .clone()
             .unwrap_or_else(|| SwitchTarget::new(&self.devkitpro).default_icon());
-        let artifact = request
-            .output_dir
-            .join(format!("{}.nro", request.package_name));
+        let artifact = Self::intermediate(request, "nro");
         runs.run(
             &mut self.nro_command(
                 &request.executable,
@@ -143,6 +148,29 @@ mod tests {
         let args = args(&command);
         assert_eq!(args.first().map(String::as_str), Some("--create"));
         assert!(args.contains(&"NX Diag".to_owned()));
+    }
+
+    #[test]
+    fn two_packages_of_one_output_directory_make_no_common_file() {
+        let request = |package_name: &str| PackageRequest {
+            executable: PathBuf::from("app.elf"),
+            output_dir: PathBuf::from("target"),
+            package_name: package_name.to_owned(),
+            metadata: AppMetadata {
+                title: String::new(),
+                author: String::new(),
+                version: String::new(),
+            },
+            icon: None,
+            bundle_dir: None,
+        };
+
+        for extension in ["nacp", "romfs", "nro"] {
+            assert_ne!(
+                NativePackagingBackend::intermediate(&request("one"), extension),
+                NativePackagingBackend::intermediate(&request("two"), extension),
+            );
+        }
     }
 
     #[test]
