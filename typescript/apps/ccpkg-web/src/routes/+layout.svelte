@@ -41,10 +41,6 @@
 	<div
 		class="flex min-h-screen flex-col bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100"
 	>
-		{#if !online}
-			<OfflineBanner />
-		{/if}
-
 		<header
 			class="sticky top-0 z-10 border-b border-stone-200 bg-white/90 backdrop-blur dark:border-stone-800 dark:bg-stone-900/90"
 		>
@@ -75,6 +71,13 @@
 					<ThemeToggle />
 				</div>
 			</div>
+
+			{#if !online}
+				<!-- Overlaid under the header, so the page keeps its layout when it appears. -->
+				<div class="absolute inset-x-0 top-full">
+					<OfflineBanner />
+				</div>
+			{/if}
 		</header>
 
 		<main class="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
