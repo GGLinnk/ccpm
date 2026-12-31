@@ -100,6 +100,20 @@ fn a_mirror_worker_that_cannot_start_ends_the_server_with_an_error() {
 }
 
 #[test]
+fn an_unreadable_mirror_timestamp_is_reported_and_the_server_serves() {
+    // A refresh that is due fails at once on a closed proxy, so the test stays offline.
+    let offline = [("HTTPS_PROXY", "http://127.0.0.1:9")];
+    // The last record counts more seconds than any clock holds.
+    for record in ["yesterday", "", "18446744073709551615"] {
+        let log = serve_until_logged(Some(record), &offline, "serving the ccpkg registry");
+
+        let report = log.lines().find(|line| line.contains("mirror-last-run"));
+        let report = report.unwrap_or_else(|| panic!("{record:?} was not reported: {log}"));
+        assert!(report.contains("WARN"), "{report}");
+    }
+}
+
+#[test]
 fn every_mirroring_command_takes_a_decompressed_limit() {
     for subcommand in ["serve", "mirror"] {
         let output = ccpkg(&[subcommand, "--help"], &[]);
@@ -134,6 +148,7 @@ fn the_mirror_command_holds_the_database_to_its_limit() {
 fn the_served_mirror_holds_the_database_to_its_limit() {
     // The server's log renders the error with its fields.
     serve_until_logged(
+        None,
         &[("CCPKG_MAX_DECOMPRESSED_BYTES", "1000")],
         "TooLarge { limit: ByteLimit(1000) }",
     );

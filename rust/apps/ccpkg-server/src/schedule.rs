@@ -7,7 +7,10 @@
 //! storage write lock, so a refresh and an HTTP publish never corrupt the
 //! index.
 
+mod error;
+
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -18,6 +21,7 @@ use ccpm_http::ByteLimit;
 
 use crate::error::{Error, Result};
 use crate::mirror;
+use crate::schedule::error::LastRunError;
 use crate::storage::Storage;
 
 /// Automatic mirror refresh cadence: once a week.
@@ -231,9 +235,31 @@ fn next_wait(
 }
 
 /// Read the persisted last-success timestamp, if any.
+///
+/// A record that cannot be read is reported and counts as none, so the mirror runs again.
 fn read_last_run(path: &Path) -> Option<SystemTime> {
-    let seconds: u64 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
-    Some(UNIX_EPOCH + Duration::from_secs(seconds))
+    load_last_run(path).unwrap_or_else(|error| {
+        tracing::warn!(
+            error = ?error,
+            path = %path.display(),
+            "unreadable mirror timestamp, mirroring as if never done",
+        );
+        None
+    })
+}
+
+/// The persisted last-success timestamp, `None` when none was ever written.
+fn load_last_run(path: &Path) -> core::result::Result<Option<SystemTime>, LastRunError> {
+    let record = match fs::read_to_string(path) {
+        Ok(record) => record,
+        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(LastRunError::Read(source)),
+    };
+    let seconds: u64 = record.trim().parse().map_err(LastRunError::NotSeconds)?;
+    UNIX_EPOCH
+        .checked_add(Duration::from_secs(seconds))
+        .map(Some)
+        .ok_or(LastRunError::OutOfRange { seconds })
 }
 
 /// Persist the last-success timestamp as unix epoch seconds.
@@ -304,6 +330,36 @@ mod tests {
         assert!(!matches!(
             service.request_manual(),
             ManualOutcome::Scheduled
+        ));
+    }
+
+    #[test]
+    fn a_record_never_written_is_no_failure() {
+        let temp = tempfile::TempDir::new().unwrap();
+
+        let loaded = load_last_run(&temp.path().join("mirror-last-run"));
+
+        assert!(matches!(loaded, Ok(None)), "{loaded:?}");
+    }
+
+    #[test]
+    fn each_unusable_record_has_its_own_failure() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let path = temp.path().join("mirror-last-run");
+        let load = |record: &str| {
+            fs::write(&path, record).unwrap();
+            load_last_run(&path)
+        };
+
+        assert!(matches!(load("yesterday"), Err(LastRunError::NotSeconds(_))));
+        assert!(matches!(
+            load(&u64::MAX.to_string()),
+            Err(LastRunError::OutOfRange { seconds: u64::MAX }),
+        ));
+        // A directory is there, and cannot be read as a file.
+        assert!(matches!(
+            load_last_run(temp.path()),
+            Err(LastRunError::Read(_)),
         ));
     }
 

@@ -169,13 +169,22 @@ pub fn ccpkg(arguments: &[&str], environment: &[(&str, &str)]) -> Output {
         .unwrap()
 }
 
-/// Serve a registry that has never mirrored until its log holds `expected`.
+/// Serve a registry until its log holds `expected`, and return that log.
 ///
-/// The first refresh starts at once, over the network.
-pub fn serve_until_logged(environment: &[(&str, &str)], expected: &str) {
+/// Without a `last_run` record, the first refresh starts at once, over the network.
+pub fn serve_until_logged(
+    last_run: Option<&str>,
+    environment: &[(&str, &str)],
+    expected: &str,
+) -> String {
     let root = TempDir::new().unwrap();
+    let data = root.path().join("data");
+    if let Some(record) = last_run {
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("mirror-last-run"), record).unwrap();
+    }
     let log_path = root.path().join("server.log");
-    let mut child = command(&root.path().join("data"), "127.0.0.1:0")
+    let mut child = command(&data, "127.0.0.1:0")
         .envs(environment.iter().copied())
         .stderr(File::create(&log_path).unwrap())
         .spawn()
@@ -183,12 +192,17 @@ pub fn serve_until_logged(environment: &[(&str, &str)], expected: &str) {
     let deadline = Instant::now() + PATIENCE;
     let mut log = String::new();
     while !log.contains(expected) && Instant::now() < deadline {
+        let exited = child.try_wait().unwrap();
         thread::sleep(POLL_INTERVAL);
         log = fs::read_to_string(&log_path).unwrap();
+        if exited.is_some() {
+            break;
+        }
     }
     child.kill().unwrap();
     child.wait().unwrap();
     assert!(log.contains(expected), "{log}");
+    log
 }
 
 /// A data directory holding one token and a mirror timestamp recent enough to stay offline.
