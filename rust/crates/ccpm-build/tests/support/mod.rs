@@ -4,8 +4,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ccpm_backend::{
     BackendSet, BuildBackend, CompileUnit, DebugBackend, Error as BackendError, LinkSpec,
@@ -23,9 +23,32 @@ pub const COMPILE_ERROR: &str = "#error";
 /// The system include directory the mock toolchain reports.
 pub const SYSTEM_INCLUDE: &str = "sysroot/include";
 
+/// What an interrupted mock tool leaves in its output.
+pub const PARTIAL_OUTPUT: &str = "partial";
+
+/// A tool step a test can interrupt while it writes its output.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Compile,
+    Archive,
+    Link,
+}
+
 /// A build backend that records each request into the output it produces.
 struct MockBuild {
     link_fails: Arc<AtomicBool>,
+    interrupted: Arc<Mutex<Option<Stage>>>,
+}
+
+impl MockBuild {
+    /// Leave a partial `output` and fail, when `stage` is the interrupted one.
+    fn interruption(&self, stage: Stage, output: &Path) -> BackendResult<()> {
+        if *self.interrupted.lock().unwrap() != Some(stage) {
+            return Ok(());
+        }
+        fs::write(output, PARTIAL_OUTPUT).unwrap();
+        Err(tool_failure("interrupted"))
+    }
 }
 
 impl BuildBackend for MockBuild {
@@ -40,6 +63,7 @@ impl BuildBackend for MockBuild {
         {
             return Err(tool_failure("cc"));
         }
+        self.interruption(Stage::Compile, &unit.object)?;
         let includes = unit
             .include_dirs
             .iter()
@@ -52,6 +76,7 @@ impl BuildBackend for MockBuild {
     }
 
     fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+        self.interruption(Stage::Archive, output)?;
         let members: Vec<String> = objects
             .iter()
             .map(|object| object.display().to_string())
@@ -64,6 +89,7 @@ impl BuildBackend for MockBuild {
         if self.link_fails.load(Ordering::SeqCst) {
             return Err(tool_failure("ld"));
         }
+        self.interruption(Stage::Link, &spec.output)?;
         let driver = if spec.link_with_cxx { "cxx" } else { "c" };
         let mut lines = vec![format!("driver:{driver}")];
         lines.extend(
@@ -84,7 +110,7 @@ impl BuildBackend for MockBuild {
         let object = output_dir
             .join(data_file.file_name().unwrap())
             .with_extension("o");
-        fs::write(&object, b"data").unwrap();
+        fs::write(&object, fs::read(data_file).unwrap()).unwrap();
         Ok(object)
     }
 }
@@ -201,6 +227,7 @@ impl Toolchain for MockToolchain {
 pub struct Project {
     root: TempDir,
     link_fails: Arc<AtomicBool>,
+    interrupted: Arc<Mutex<Option<Stage>>>,
 }
 
 impl Project {
@@ -209,6 +236,7 @@ impl Project {
         Project {
             root: TempDir::new().unwrap(),
             link_fails: Arc::default(),
+            interrupted: Arc::default(),
         }
     }
 
@@ -257,6 +285,18 @@ impl Project {
         self.link_fails.store(fails, Ordering::SeqCst);
     }
 
+    /// Interrupt every following run of one tool step, or none.
+    pub fn interrupt(&self, stage: Option<Stage>) {
+        *self.interrupted.lock().unwrap() = stage;
+    }
+
+    /// Replace `old` by `new` in a file of the project.
+    pub fn replace(&self, relative: &str, old: &str, new: &str) {
+        let text = fs::read_to_string(self.path(relative)).unwrap();
+        assert!(text.contains(old), "{relative} holds no {old:?}: {text}");
+        self.write(relative, &text.replace(old, new));
+    }
+
     /// Build the application with the dev profile.
     pub fn build(&self) -> Result<BuildReport, Error> {
         let package = LoadedPackage::discover(self.root.path()).unwrap();
@@ -264,6 +304,7 @@ impl Project {
             Box::new(MockPackage),
             Box::new(MockBuild {
                 link_fails: Arc::clone(&self.link_fails),
+                interrupted: Arc::clone(&self.interrupted),
             }),
             Box::new(MockPackaging),
             Box::new(MockDebug),

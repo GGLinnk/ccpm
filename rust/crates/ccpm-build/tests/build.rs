@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use ccpm_build::Error;
-use support::{COMPILE_ERROR, Project, SYSTEM_INCLUDE, file_name};
+use support::{COMPILE_ERROR, PARTIAL_OUTPUT, Project, SYSTEM_INCLUDE, Stage, file_name};
 
 /// A demo project: a registry dependency and one path library in the default merge mode.
 fn demo_project() -> Project {
@@ -43,6 +43,226 @@ fn make_outdated(path: &Path) {
         .unwrap()
         .set_modified(SystemTime::UNIX_EPOCH)
         .unwrap();
+}
+
+/// An error with its causes, as the command line shows it.
+fn shown(error: &Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = std::error::Error::source(error);
+    while let Some(inner) = cause {
+        text.push_str(&format!(": {inner}"));
+        cause = inner.source();
+    }
+    text
+}
+
+/// The object paths the last link received.
+fn linked_objects(project: &Project) -> Vec<String> {
+    project
+        .output_lines("demoapp.elf")
+        .iter()
+        .filter_map(|line| line.strip_prefix("object:"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Two libraries in `first` and `second` that declare the given package names.
+fn two_declared_names(first: &str, second: &str) -> Project {
+    let project = Project::new();
+    project.application("first = { path = \"first\" }\nsecond = { path = \"second\" }\n");
+    for (directory, name) in [("first", first), ("second", second)] {
+        project.library(directory, "");
+        project.replace(
+            &format!("{directory}/ccpm.toml"),
+            &format!("name = \"{directory}\""),
+            &format!("name = \"{name}\""),
+        );
+    }
+    project
+}
+
+/// The demo project with one embedded data file.
+fn data_project() -> Project {
+    let project = demo_project();
+    project.replace(
+        "ccpm.toml",
+        "sources = [\"source\"]",
+        "sources = [\"source\"]\ndata = [\"data\"]",
+    );
+    project.write("data/blob.bin", "old bytes");
+    project
+}
+
+#[test]
+fn a_dependency_named_outside_its_directory_is_refused() {
+    let project = demo_project();
+    project.replace("displaylib/ccpm.toml", "name = \"displaylib\"", "name = \"..\"");
+
+    let error = project.build().unwrap_err();
+
+    let message = shown(&error);
+    assert!(message.contains("displaylib"), "{message}");
+    assert!(message.contains("\"..\""), "{message}");
+}
+
+#[test]
+fn two_directories_declaring_one_package_name_are_refused() {
+    let project = two_declared_names("gamma", "gamma");
+
+    let message = shown(&project.build().unwrap_err());
+
+    assert!(message.contains("first"), "{message}");
+    assert!(message.contains("second"), "{message}");
+}
+
+#[test]
+fn package_names_differing_only_by_case_are_refused() {
+    let project = two_declared_names("gamma", "Gamma");
+
+    let message = shown(&project.build().unwrap_err());
+
+    assert!(message.contains("\"gamma\""), "{message}");
+    assert!(message.contains("\"Gamma\""), "{message}");
+}
+
+#[test]
+fn one_directory_reached_by_two_paths_is_one_package() {
+    let project = diamond_project();
+    project.replace("beta/ccpm.toml", "../gamma", "../alpha/../gamma");
+
+    project.build().unwrap();
+
+    assert_eq!(project.linked_archives().len(), 3);
+}
+
+#[test]
+fn every_unit_that_fails_is_reported() {
+    let project = demo_project();
+    project.write("displaylib/source/broken_library.c", COMPILE_ERROR);
+    project.write("source/broken_one.cpp", COMPILE_ERROR);
+    project.write("source/broken_two.cpp", COMPILE_ERROR);
+
+    let message = shown(&project.build().unwrap_err());
+
+    for unit in ["broken_library.c", "broken_one.cpp", "broken_two.cpp"] {
+        assert!(message.contains(unit), "{unit} is missing from: {message}");
+    }
+    assert!(!project.output("deps/libdisplaylib.a").exists());
+}
+
+#[test]
+fn a_changed_data_file_relinks() {
+    let project = data_project();
+    project.build().unwrap();
+    mark_executable(&project);
+
+    project.write("data/blob.bin", "new bytes");
+    project.build().unwrap();
+
+    assert_eq!(project.linked_archives(), ["libdisplaylib.a"]);
+}
+
+#[test]
+fn an_unchanged_data_file_does_not_relink() {
+    let project = data_project();
+    project.build().unwrap();
+    mark_executable(&project);
+
+    project.build().unwrap();
+
+    assert_eq!(project.output_lines("demoapp.elf"), ["not relinked"]);
+}
+
+#[test]
+fn an_interrupted_link_is_redone() {
+    let project = demo_project();
+    project.build().unwrap();
+    // The link runs again on the inputs of the last successful one.
+    make_outdated(Path::new(&linked_objects(&project)[0]));
+    project.interrupt(Some(Stage::Link));
+    assert!(project.build().is_err());
+
+    project.interrupt(None);
+    project.build().unwrap();
+
+    assert_eq!(project.linked_archives(), ["libdisplaylib.a"]);
+}
+
+#[test]
+fn an_interrupted_archive_is_redone() {
+    let project = demo_project();
+    project.build().unwrap();
+    let members = project.output_lines("deps/libdisplaylib.a");
+    // The archive is written again with the members of the last successful one.
+    make_outdated(Path::new(&members[0]));
+    project.interrupt(Some(Stage::Archive));
+    assert!(project.build().is_err());
+
+    project.interrupt(None);
+    project.build().unwrap();
+
+    assert_eq!(project.output_lines("deps/libdisplaylib.a"), members);
+}
+
+#[test]
+fn an_interrupted_compile_is_redone_once_the_inputs_are_reverted() {
+    let project = demo_project();
+    project.build().unwrap();
+    let object = project.output_lines("deps/libdisplaylib.a")[0].clone();
+    project.replace(
+        "displaylib/ccpm.toml",
+        "[lib]",
+        "[package.build]\ndefines = [\"FAST\"]\n\n[lib]",
+    );
+    project.interrupt(Some(Stage::Compile));
+    assert!(project.build().is_err());
+    assert_eq!(fs::read_to_string(&object).unwrap(), PARTIAL_OUTPUT);
+
+    project.interrupt(None);
+    project.replace(
+        "displaylib/ccpm.toml",
+        "[package.build]\ndefines = [\"FAST\"]\n\n",
+        "",
+    );
+    project.build().unwrap();
+
+    assert_ne!(fs::read_to_string(&object).unwrap(), PARTIAL_OUTPUT);
+}
+
+#[test]
+fn a_failed_relink_for_a_changed_setting_is_retried() {
+    let project = demo_project();
+    project.build().unwrap();
+    project.write(
+        "ccpm.toml",
+        &format!(
+            "{}\n[profile.dev]\nstrip = true\n",
+            fs::read_to_string(project.path("ccpm.toml")).unwrap()
+        ),
+    );
+    project.set_link_fails(true);
+    assert!(project.build().is_err());
+    mark_executable(&project);
+
+    project.set_link_fails(false);
+    project.build().unwrap();
+
+    assert_eq!(project.linked_archives(), ["libdisplaylib.a"]);
+}
+
+#[test]
+fn sources_that_flatten_to_one_name_keep_their_own_objects() {
+    let project = demo_project();
+    project.write("source/a_b.cpp", "");
+    project.write("source/a/b.cpp", "");
+
+    project.build().unwrap();
+
+    let mut objects = linked_objects(&project);
+    assert_eq!(objects.len(), 3);
+    objects.sort();
+    objects.dedup();
+    assert_eq!(objects.len(), 3, "{objects:?}");
 }
 
 #[test]
@@ -302,32 +522,4 @@ fn a_c_application_with_a_cxx_library_links_with_the_cxx_driver() {
     project.build().unwrap();
 
     assert_eq!(project.output_lines("demoapp.elf")[0], "driver:cxx");
-}
-
-#[test]
-fn a_package_name_declared_twice_builds_the_directory_the_lockfile_records() {
-    let project = Project::new();
-    project.application("alpha = { path = \"alpha\" }\nbeta = { path = \"beta\" }\n");
-    project.library(
-        "alpha",
-        "\n[dependencies]\ngamma = { path = \"../gamma\" }\n",
-    );
-    project.library(
-        "beta",
-        "\n[dependencies]\ngamma = { path = \"../other\" }\n",
-    );
-    project.library("gamma", "");
-    project.library("other", "");
-    let manifest = fs::read_to_string(project.path("other/ccpm.toml")).unwrap();
-    project.write(
-        "other/ccpm.toml",
-        &manifest.replace("name = \"other\"", "name = \"gamma\""),
-    );
-
-    project.build().unwrap();
-
-    let members = project.output_lines("deps/libgamma.a");
-    assert!(file_name(Path::new(&members[0])).contains("gamma.c"));
-    let lockfile = fs::read_to_string(project.path("ccpm.lock")).unwrap();
-    assert!(lockfile.contains("../gamma"), "{lockfile}");
 }
