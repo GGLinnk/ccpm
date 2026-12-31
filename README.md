@@ -18,7 +18,9 @@ devkitPro and the Nintendo Switch are the first supported target.
 ## Features
 
 - One `ccpm.toml` manifest per project, with a generated `ccpm.lock` lockfile.
-- `dev` and `release` build profiles, which a workspace root can share with its members.
+- `dev` and `release` build profiles.
+- Workspaces: members built together or by name, with one lockfile and one `target` directory,
+  and the profiles, targets and `{ workspace = true }` values of their root.
 - Libraries from a local path, built as static archives or compiled into the application.
 - devkitPro portlibs as versioned dependencies, installed when a build needs them.
 - A subprocess plugin system that adds toolchains and targets without rebuilding ccpm.
@@ -31,7 +33,6 @@ Not there yet:
 
 - A Git dependency is recorded in the lockfile, but it is not fetched or built.
 - A build takes no dependency from a ccpkg registry.
-- A workspace builds one member at a time.
 
 ## Install
 
@@ -70,7 +71,7 @@ ccpm run --release --host 192.168.1.42
 | --- | --- |
 | `ccpm new <name>` | Create a new project in a new directory. |
 | `ccpm init [path]` | Add a manifest to an existing directory. |
-| `ccpm build` | Build the current project. |
+| `ccpm build` | Build the current project, or the members of a workspace. |
 | `ccpm run` | Build and deploy to a Switch. |
 | `ccpm add <pkg>` | Add a dependency to the manifest. |
 | `ccpm remove <pkg>` | Remove a dependency. |
