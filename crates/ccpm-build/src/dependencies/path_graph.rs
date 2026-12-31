@@ -70,8 +70,8 @@ impl PathDependencies {
     /// The package's own come first, then those of its dependencies, then the others.
     pub(super) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
-        let others = (0..self.packages.len())
-            .filter(|other| *other != index && !reached.contains(other));
+        let others =
+            (0..self.packages.len()).filter(|other| *other != index && !reached.contains(other));
         let order = std::iter::once(index)
             .chain(reached.iter().copied())
             .chain(others);

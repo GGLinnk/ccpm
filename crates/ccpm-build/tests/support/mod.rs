@@ -44,10 +44,7 @@ impl BuildBackend for MockBuild {
             .include_dirs
             .iter()
             .map(|dir| format!("include:{}", dir.display()));
-        let defines = unit
-            .defines
-            .iter()
-            .map(|define| format!("define:{define}"));
+        let defines = unit.defines.iter().map(|define| format!("define:{define}"));
         let lines: Vec<String> = includes.chain(defines).collect();
         // Like a compiler, the mock does not create the object's directory.
         fs::write(&unit.object, lines.join("\n")).unwrap();

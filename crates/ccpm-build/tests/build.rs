@@ -107,7 +107,10 @@ fn a_dependency_cycle_is_reported() {
     let project = Project::new();
     project.application("alpha = { path = \"alpha\" }\n");
     project.library("alpha", "\n[dependencies]\nbeta = { path = \"../beta\" }\n");
-    project.library("beta", "\n[dependencies]\nalpha = { path = \"../alpha\" }\n");
+    project.library(
+        "beta",
+        "\n[dependencies]\nalpha = { path = \"../alpha\" }\n",
+    );
 
     assert!(matches!(project.build(), Err(Error::Resolve(_))));
 }
@@ -305,8 +308,14 @@ fn a_c_application_with_a_cxx_library_links_with_the_cxx_driver() {
 fn a_package_name_declared_twice_builds_the_directory_the_lockfile_records() {
     let project = Project::new();
     project.application("alpha = { path = \"alpha\" }\nbeta = { path = \"beta\" }\n");
-    project.library("alpha", "\n[dependencies]\ngamma = { path = \"../gamma\" }\n");
-    project.library("beta", "\n[dependencies]\ngamma = { path = \"../other\" }\n");
+    project.library(
+        "alpha",
+        "\n[dependencies]\ngamma = { path = \"../gamma\" }\n",
+    );
+    project.library(
+        "beta",
+        "\n[dependencies]\ngamma = { path = \"../other\" }\n",
+    );
     project.library("gamma", "");
     project.library("other", "");
     let manifest = fs::read_to_string(project.path("other/ccpm.toml")).unwrap();
