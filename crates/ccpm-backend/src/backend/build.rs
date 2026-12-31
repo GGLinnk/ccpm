@@ -42,19 +42,26 @@ pub struct LinkSpec {
     pub library_dirs: Vec<PathBuf>,
     /// Library names to link, without the `-l` prefix, in link order.
     pub libraries: Vec<String>,
+    /// Static archives linked into the output, in dependency order
+    /// (a consumer before the libraries it depends on).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archives: Vec<PathBuf>,
     /// Fully composed linker flags.
     pub flags: Vec<String>,
     /// Whether to drive the link with the C++ compiler.
     pub link_with_cxx: bool,
 }
 
-/// Compiling sources and data, and linking the result.
+/// Compiling sources and data, archiving objects, and linking the result.
 pub trait BuildBackend: Send + Sync {
     /// Which backend provides this capability.
     fn kind(&self) -> BackendKind;
 
     /// Compile one source file, returning the object file path.
     fn compile(&self, unit: &CompileUnit) -> Result<PathBuf>;
+
+    /// Archive object files into a static library, returning its path.
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<PathBuf>;
 
     /// Link object files into an executable, returning its path.
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<PathBuf>;

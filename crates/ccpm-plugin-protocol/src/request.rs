@@ -41,6 +41,13 @@ pub enum Request {
         /// The unit to compile.
         unit: CompileUnit,
     },
+    /// Archive object files into a static library (`BuildBackend::archive`).
+    Archive {
+        /// The object files to archive.
+        objects: Vec<PathBuf>,
+        /// The static-library path to produce.
+        output: PathBuf,
+    },
     /// Link object files into an executable (`BuildBackend::link`).
     Link {
         /// The object files to link.

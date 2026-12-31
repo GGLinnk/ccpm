@@ -48,6 +48,17 @@ impl NativeBuildBackend {
         command
     }
 
+    /// Build the archiver command line.
+    ///
+    /// `rcs`: insert with replacement, create the archive, and write a symbol
+    /// index, the conventional flags for building a static library.
+    fn archive_command(&self, objects: &[PathBuf], output: &Path) -> Command {
+        let mut command = Command::new(self.target.tool("ar"));
+        command.arg("rcs").arg(output).args(objects);
+        self.devkitpro.apply_env(&mut command);
+        command
+    }
+
     /// Build the linker command line.
     fn link_command(&self, objects: &[PathBuf], spec: &LinkSpec) -> Command {
         let driver = if spec.link_with_cxx {
@@ -56,7 +67,11 @@ impl NativeBuildBackend {
             self.target.cc()
         };
         let mut command = Command::new(driver);
-        command.args(objects).arg("-o").arg(&spec.output);
+        command
+            .args(objects)
+            .args(&spec.archives)
+            .arg("-o")
+            .arg(&spec.output);
         for dir in &spec.library_dirs {
             command.arg("-L").arg(dir);
         }
@@ -77,6 +92,14 @@ impl BuildBackend for NativeBuildBackend {
     fn compile(&self, unit: &CompileUnit) -> Result<PathBuf> {
         process::run(&mut self.compile_command(unit), "aarch64-none-elf-gcc")?;
         Ok(unit.object.clone())
+    }
+
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<PathBuf> {
+        process::run(
+            &mut self.archive_command(objects, output),
+            "aarch64-none-elf-ar",
+        )?;
+        Ok(output.to_path_buf())
     }
 
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<PathBuf> {
@@ -159,12 +182,31 @@ mod tests {
             output: "app.elf".into(),
             library_dirs: vec!["lib".into()],
             libraries: vec!["nx".to_owned()],
+            archives: vec!["deps/libnxspdlog.a".into()],
             flags: vec!["-specs=switch.specs".to_owned()],
             link_with_cxx: false,
         };
         let command = backend.link_command(&[PathBuf::from("main.o")], &spec);
 
         assert!(command.get_program().to_string_lossy().contains("gcc"));
-        assert!(args(&command).contains(&"-lnx".to_owned()));
+        let args = args(&command);
+        assert!(args.contains(&"-lnx".to_owned()));
+        // The dependency archive is passed as a positional input.
+        assert!(args.contains(&"deps/libnxspdlog.a".to_owned()));
+    }
+
+    #[test]
+    fn archive_command_invokes_ar_with_replace_create_index() {
+        let (_temp, backend) = backend();
+        let command = backend.archive_command(
+            &[PathBuf::from("a.o"), PathBuf::from("b.o")],
+            Path::new("libfoo.a"),
+        );
+
+        assert!(command.get_program().to_string_lossy().contains("ar"));
+        let args = args(&command);
+        assert_eq!(args.first().map(String::as_str), Some("rcs"));
+        assert!(args.contains(&"libfoo.a".to_owned()));
+        assert!(args.contains(&"a.o".to_owned()));
     }
 }

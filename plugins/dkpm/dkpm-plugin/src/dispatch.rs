@@ -52,6 +52,11 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
             )))
         }
         Request::Compile { unit } => artifact(require_toolchain(capabilities)?.build.compile(unit)),
+        Request::Archive { objects, output } => artifact(
+            require_toolchain(capabilities)?
+                .build
+                .archive(objects, output),
+        ),
         Request::Link { objects, spec } => {
             artifact(require_toolchain(capabilities)?.build.link(objects, spec))
         }
@@ -210,6 +215,9 @@ mod tests {
         }
         fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
             Ok(unit.object.clone())
+        }
+        fn archive(&self, _objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+            Ok(output.to_path_buf())
         }
         fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
             Ok(spec.output.clone())

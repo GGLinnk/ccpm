@@ -47,6 +47,9 @@ impl BuildBackend for Unsupported {
     fn compile(&self, _unit: &CompileUnit) -> Result<PathBuf> {
         Err(unsupported("compile"))
     }
+    fn archive(&self, _objects: &[PathBuf], _output: &Path) -> Result<PathBuf> {
+        Err(unsupported("archive"))
+    }
     fn link(&self, _objects: &[PathBuf], _spec: &LinkSpec) -> Result<PathBuf> {
         Err(unsupported("link"))
     }

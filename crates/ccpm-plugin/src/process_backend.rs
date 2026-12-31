@@ -189,6 +189,13 @@ impl BuildBackend for ProcessBackend {
         expect_artifact(self.call(Request::Compile { unit: unit.clone() })?)
     }
 
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> ccpm_backend::Result<PathBuf> {
+        expect_artifact(self.call(Request::Archive {
+            objects: objects.to_vec(),
+            output: output.to_path_buf(),
+        })?)
+    }
+
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> ccpm_backend::Result<PathBuf> {
         expect_artifact(self.call(Request::Link {
             objects: objects.to_vec(),
