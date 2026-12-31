@@ -1,5 +1,6 @@
 //! ccpm.toml and ccpm.lock parsing, serialization, and validation.
 
+mod discover;
 mod edit;
 mod error;
 mod lockfile;
@@ -7,6 +8,9 @@ mod manifest;
 mod toml_io;
 mod validate;
 
+pub use discover::{
+    MANIFEST_FILE_NAME, find_manifest_upward, manifest_dir, manifests_upward, one_spelling,
+};
 pub use edit::{add_dependency, remove_dependency};
 pub use error::{Error, Result};
 pub use lockfile::{LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile};

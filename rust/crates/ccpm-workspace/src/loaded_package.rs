@@ -3,9 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use ccpm_core::{BackendKind, Profile, Target};
-use ccpm_manifest::{Manifest, ProfileConfig, Targets};
+use ccpm_manifest::{Manifest, ProfileConfig, Targets, manifest_dir, manifests_upward};
 
-use crate::discover;
 use crate::error::{Error, Result};
 use crate::workspace_root::WorkspaceRoot;
 
@@ -24,7 +23,7 @@ impl LoadedPackage {
     /// Walks upward from `start` for the nearest `ccpm.toml`, then continues
     /// upward for a manifest that declares `[workspace]`.
     pub fn discover(start: &Path) -> Result<Self> {
-        let manifests = discover::manifests_upward(start);
+        let manifests = manifests_upward(start);
         let manifest_path = manifests
             .first()
             .cloned()
@@ -38,7 +37,7 @@ impl LoadedPackage {
         }
 
         let workspace = discover_workspace(&manifests, &manifest_path, &manifest)?;
-        let root = discover::manifest_dir(&manifest_path);
+        let root = manifest_dir(&manifest_path);
 
         Ok(LoadedPackage {
             root,

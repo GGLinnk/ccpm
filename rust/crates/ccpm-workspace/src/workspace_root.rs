@@ -2,9 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ccpm_manifest::Manifest;
+use ccpm_manifest::{MANIFEST_FILE_NAME, Manifest, manifest_dir};
 
-use crate::discover::{self, MANIFEST_FILE_NAME};
 use crate::error::{Error, Result};
 
 /// A workspace-root `ccpm.toml` loaded from disk.
@@ -19,7 +18,7 @@ impl WorkspaceRoot {
     /// Build a workspace root from an already-parsed manifest.
     pub(crate) fn from_loaded(manifest_path: PathBuf, manifest: Manifest) -> Self {
         WorkspaceRoot {
-            root: discover::manifest_dir(&manifest_path),
+            root: manifest_dir(&manifest_path),
             manifest_path,
             manifest,
         }

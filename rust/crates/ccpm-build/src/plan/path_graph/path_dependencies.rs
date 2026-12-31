@@ -2,11 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use ccpm_core::Target;
-use ccpm_manifest::{Dependency, Manifest};
-use ccpm_workspace::MANIFEST_FILE_NAME;
+use ccpm_manifest::{Dependency, MANIFEST_FILE_NAME, Manifest, one_spelling};
 
 use crate::error::{Error, Result};
 use crate::plan::path_graph::PathPackage;
@@ -138,18 +136,6 @@ impl PathWalk<'_> {
             direct.push(index);
         }
         Ok(direct)
-    }
-}
-
-/// The spelling of an existing directory that holds no `..`.
-///
-/// Windows resolves `..` by the text of a path, and keeps the drive letter that way.
-/// Other systems resolve it through the links it crosses.
-fn one_spelling(directory: &Path) -> io::Result<PathBuf> {
-    if cfg!(windows) {
-        std::path::absolute(directory)
-    } else {
-        fs::canonicalize(directory)
     }
 }
 

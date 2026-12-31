@@ -1,6 +1,7 @@
-//! Filesystem discovery of ccpm manifests.
+//! Where manifests are on disk, and the one spelling of their directories.
 
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 /// The manifest file name ccpm looks for in a project directory.
 pub const MANIFEST_FILE_NAME: &str = "ccpm.toml";
@@ -21,11 +22,27 @@ pub fn find_manifest_upward(start: &Path) -> Option<PathBuf> {
 }
 
 /// The directory that contains a manifest file.
-pub(crate) fn manifest_dir(manifest_path: &Path) -> PathBuf {
+pub fn manifest_dir(manifest_path: &Path) -> PathBuf {
     manifest_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf()
+}
+
+/// The absolute spelling of an existing directory that holds no `..`.
+///
+/// Windows resolves `..` by the text of a path, and keeps the drive letter that way.
+/// Other systems resolve it through the links it crosses.
+///
+/// # Errors
+///
+/// The directory cannot be resolved.
+pub fn one_spelling(directory: &Path) -> io::Result<PathBuf> {
+    if cfg!(windows) {
+        std::path::absolute(directory)
+    } else {
+        fs::canonicalize(directory)
+    }
 }
 
 #[cfg(test)]
