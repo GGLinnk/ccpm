@@ -1,0 +1,15 @@
+//! The arguments of `build`.
+
+/// Arguments for the `build` subcommand.
+#[derive(clap::Args)]
+pub struct BuildArgs {
+    /// Build with the release profile.
+    #[arg(long, env = "CCPM_RELEASE")]
+    pub release: bool,
+    /// The target to build; defaults to the manifest's default target.
+    #[arg(long, env = "CCPM_TARGET")]
+    pub target: Option<String>,
+    /// The backend to build with; defaults to the target's first candidate.
+    #[arg(long, env = "CCPM_BACKEND")]
+    pub backend: Option<String>,
+}

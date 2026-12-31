@@ -1,0 +1,41 @@
+//! The subcommands of `ccpm`.
+
+use clap::Subcommand;
+
+use crate::cli::{
+    AddArgs, BuildArgs, InitArgs, LoginArgs, NewArgs, PluginArgs, PublishArgs, RemoveArgs, RunArgs,
+    SearchArgs, ToolchainArgs,
+};
+
+/// The ccpm subcommands.
+#[derive(Subcommand)]
+pub enum Command {
+    /// Create a new ccpm project in a new directory.
+    New(NewArgs),
+    /// Add a ccpm.toml to an existing project directory.
+    Init(InitArgs),
+    /// Build the application in the current project.
+    Build(BuildArgs),
+    /// Build the application and deploy it to a Switch.
+    Run(RunArgs),
+    /// Add a dependency to the project manifest.
+    Add(AddArgs),
+    /// Remove a dependency from the project manifest.
+    Remove(RemoveArgs),
+    /// Search the package index.
+    Search(SearchArgs),
+    /// Re-resolve dependencies and rewrite ccpm.lock.
+    Update,
+    /// Publish the current package to a ccpkg registry.
+    Publish(PublishArgs),
+    /// Store a ccpkg registry API token, read from standard input or `CCPM_TOKEN`.
+    Login(LoginArgs),
+    /// Remove the build output directory.
+    Clean,
+    /// Print the resolved dependency tree.
+    Tree,
+    /// Manage the devkitPro toolchain.
+    Toolchain(ToolchainArgs),
+    /// Manage ccpm plugins.
+    Plugin(PluginArgs),
+}
