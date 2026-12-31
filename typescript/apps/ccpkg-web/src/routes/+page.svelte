@@ -36,7 +36,8 @@
 	<ul
 		class="mt-8 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900"
 	>
-		{#each shown as pkg (pkg.name)}
+		<!-- Keyed by the entry itself: a registry may list a name twice. -->
+		{#each shown as pkg (pkg)}
 			<PackageCard {pkg} />
 		{/each}
 	</ul>

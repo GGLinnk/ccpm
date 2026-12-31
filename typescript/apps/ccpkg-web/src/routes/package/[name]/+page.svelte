@@ -46,7 +46,8 @@
 		<ul
 			class="mt-3 divide-y divide-stone-200 overflow-hidden rounded-lg border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900"
 		>
-			{#each data.records as record (record.vers)}
+			<!-- Keyed by the entry itself: a registry may repeat a version. -->
+			{#each data.records as record (record)}
 				<li class="px-4 py-3">
 					<div class="flex items-center justify-between gap-3">
 						<span class="font-mono text-sm font-medium">{record.vers}</span>
@@ -65,15 +66,16 @@
 					</div>
 					{#if record.deps.length > 0}
 						<ul class="mt-2 space-y-0.5">
-							{#each record.deps as dep (dep.name)}
+							<!-- Keyed by the entry itself: a record may name a dependency twice. -->
+							{#each record.deps as dependency (dependency)}
 								<li class="text-xs text-stone-600 dark:text-stone-400">
 									<a
-										href={resolve('/package/[name]', { name: dep.name })}
+										href={resolve('/package/[name]', { name: dependency.name })}
 										class="text-emerald-700 hover:underline dark:text-emerald-400"
 									>
-										{dep.name}
+										{dependency.name}
 									</a>
-									<span class="font-mono">{dep.req}</span>
+									<span class="font-mono">{dependency.req}</span>
 								</li>
 							{/each}
 						</ul>
