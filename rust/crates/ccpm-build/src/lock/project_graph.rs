@@ -1,18 +1,15 @@
-//! The one lockfile of a project.
+//! What a project depends on for one target and backend.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use ccpm_backend::PackageBackend;
 use ccpm_core::{BackendKind, Target};
-use ccpm_manifest::{Dependency, LockedPackage, LockedSource, Lockfile, Manifest, PathDependency};
+use ccpm_manifest::{Dependency, LockedSource, Lockfile, Manifest, PathDependency};
 use ccpm_workspace::{LoadedPackage, Project};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::plan::path_directories;
-
-/// The name of the lockfile, at the root of a project.
-const LOCKFILE_NAME: &str = "ccpm.lock";
 
 /// Resolve what a project depends on for one target, through one backend.
 ///
@@ -50,32 +47,6 @@ pub fn resolve_project(
         }
     }
     Ok(lockfile)
-}
-
-/// One lockfile holding every package of several, each once.
-pub fn merge_lockfiles(lockfiles: impl IntoIterator<Item = Lockfile>) -> Lockfile {
-    let mut packages: Vec<LockedPackage> = Vec::new();
-    for package in lockfiles.into_iter().flat_map(|lockfile| lockfile.packages) {
-        if !packages.contains(&package) {
-            packages.push(package);
-        }
-    }
-    packages.sort_by(|left, right| (&left.name, &left.version).cmp(&(&right.name, &right.version)));
-    Lockfile {
-        packages,
-        ..Lockfile::default()
-    }
-}
-
-/// Write the lockfile of a project at its root.
-///
-/// # Errors
-///
-/// The file cannot be written.
-pub fn write_lockfile(project: &Project, lockfile: &Lockfile) -> Result<()> {
-    lockfile
-        .write_to_path(project.root().join(LOCKFILE_NAME))
-        .map_err(Error::from)
 }
 
 /// Each member `backend` builds for `target`, as a dependency on its directory.
