@@ -3,3 +3,21 @@ ignore = [
     # `paste` is unmaintained and has no vulnerability; it is a build-time macro of rustls-rustcrypto.
     { id = "RUSTSEC-2024-0436", reason = "build-time only, no fixed release, no vulnerability" },
 ]
+
+[licenses]
+# The permissive licences of the dependency graph; any other is refused.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# The resolver of ccpkg packages is weak copyleft: MPL-2.0 is accepted for its crates and no other.
+exceptions = [
+    { crate = "priority-queue", allow = ["MPL-2.0"] },
+    { crate = "pubgrub", allow = ["MPL-2.0"] },
+    { crate = "version-ranges", allow = ["MPL-2.0"] },
+]
