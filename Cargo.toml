@@ -48,3 +48,4 @@ toml = "1.1.2"
 toml_edit = "0.25.11"
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", features = ["fmt", "env-filter", "json"] }
+unicode-ident = "1.0.27"

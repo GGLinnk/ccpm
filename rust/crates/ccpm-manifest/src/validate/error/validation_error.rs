@@ -1,5 +1,7 @@
 //! Why a manifest breaks the schema.
 
+use crate::validate::error::FeatureTableError;
+
 /// A manifest schema violation.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -78,6 +80,32 @@ pub enum ValidationError {
     TargetWithoutBackend {
         /// The target with an empty backend list.
         target: String,
+    },
+
+    /// The `[features]` table cannot be used.
+    #[error(transparent)]
+    Features(#[from] FeatureTableError),
+
+    /// A dependency asks for something else than the name of a feature.
+    #[error(
+        "dependency {dependency:?} asks for {feature:?}: `features` holds feature names, \
+         without `dep:` or `/`"
+    )]
+    RequestedFeatureNotAName {
+        /// The dependency asking.
+        dependency: String,
+        /// What it asks for.
+        feature: String,
+    },
+
+    /// A `[workspace.dependencies]` entry is optional.
+    #[error(
+        "workspace dependency {dependency:?} is optional, which a member says beside \
+         `workspace = true`"
+    )]
+    OptionalWorkspaceDependency {
+        /// The shared dependency.
+        dependency: String,
     },
 
     /// More than one target is flagged `default = true`.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::manifest::{Dependency, Manifest, PackageKind, Targets};
 use crate::validate::error::ValidationError;
+use crate::validate::features::check_features;
 use crate::validate::package_name::check_package_name;
 
 /// Check a manifest against the schema invariants.
@@ -58,7 +59,7 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
         validate_targets(&workspace.targets)?;
     }
 
-    Ok(())
+    check_features(manifest)
 }
 
 /// Reject any empty dependency name in a `[dependencies]` table.
