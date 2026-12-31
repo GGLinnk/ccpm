@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 /// A single capability call from the host to a plugin.
 ///
-/// Each variant maps to one method of the `ccpm-backend` capability traits;
-/// the plugin answers every request with a [`Response`](crate::Response).
+/// Each variant maps to one method of the `ccpm-backend` capability traits or of `Toolchain`.
+/// The plugin answers every request with a [`Response`](crate::Response).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Request {

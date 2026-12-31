@@ -20,8 +20,7 @@ pub enum Error {
         path: PathBuf,
     },
 
-    /// A library dependency declares no `[package]`, so it has no name under
-    /// which to build a static archive.
+    /// A library dependency declares no `[package]`, so it has no name to be built under.
     #[error("library dependency at {path} declares no [package] section")]
     DependencyNotAPackage {
         /// The dependency directory that lacked a `[package]`.

@@ -41,7 +41,7 @@ pub struct BuildReport {
     pub up_to_date: usize,
 }
 
-/// Build an application package end to end, producing an NRO.
+/// Build an application package end to end, producing its packaged artifact.
 pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let manifest = request.package.manifest();
     let app_dir = request.package.root();
@@ -91,8 +91,7 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         build_backend: request.backends.build(),
     };
 
-    // Build every library dependency: static ones into archives in the
-    // dependency cache, `merge = "source"` ones returned for inline compile.
+    // Static libraries are archived, and `merge = "source"` ones hand back their sources.
     let library_build =
         dependencies::build_dependencies(manifest, app_dir, &build_target, &settings, &layout)?;
 
@@ -100,8 +99,7 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let mut source_files = sources::discover_app_sources(&package.build, app_dir)?;
     source_files.extend(library_build.merged_sources.iter().cloned());
 
-    // The application sees its own includes, every library's exported
-    // includes, and the toolchain's system includes.
+    // Include order: the application's own, then the libraries' exports, then the system's.
     let mut include_dirs: Vec<PathBuf> = package
         .build
         .includes

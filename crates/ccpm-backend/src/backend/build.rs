@@ -33,7 +33,7 @@ pub struct CompileUnit {
     pub flags: Vec<String>,
 }
 
-/// Inputs for linking object files into an executable.
+/// Inputs for linking object files and static archives into an executable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkSpec {
     /// The executable to produce.
@@ -42,8 +42,7 @@ pub struct LinkSpec {
     pub library_dirs: Vec<PathBuf>,
     /// Library names to link, without the `-l` prefix, in link order.
     pub libraries: Vec<String>,
-    /// Static archives linked into the output, in dependency order
-    /// (a consumer before the libraries it depends on).
+    /// Static archives linked into the output, each before the libraries it depends on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archives: Vec<PathBuf>,
     /// Fully composed linker flags.
@@ -68,7 +67,6 @@ pub trait BuildBackend: Send + Sync {
     /// Link object files into an executable, returning its path.
     fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<PathBuf>;
 
-    /// Embed a raw data file as a linkable object, returning the object
-    /// file path written under `output_dir`.
+    /// Embed a raw data file as a linkable object under `output_dir`, returning its path.
     fn embed_data(&self, data_file: &Path, output_dir: &Path) -> Result<PathBuf>;
 }

@@ -41,7 +41,7 @@ impl BuildLayout {
 
     /// The static-archive path for a dependency package.
     ///
-    /// The archive is named `lib<package>.a` so it links as `-l<package>`.
+    /// The name follows the `lib<package>.a` convention of static libraries.
     pub fn archive_for(&self, package_name: &str) -> PathBuf {
         self.deps_dir().join(format!("lib{package_name}.a"))
     }

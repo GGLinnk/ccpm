@@ -1,10 +1,8 @@
 //! Backend-agnostic build-graph orchestration.
 //!
-//! The orchestrator drives the Switch application build pipeline: resolve
-//! dependencies, discover and source-merge inputs, compile in parallel with
-//! incremental skipping, link, and package into an NRO. Every compile, link,
-//! and packaging step is delegated to a backend trait object, so the
-//! pipeline is the same regardless of which backend executes it.
+//! The orchestrator resolves dependencies, builds the libraries, compiles, links and packages.
+//! Compiles run in parallel and skip what is up to date.
+//! Every compile, archive, link and packaging step is delegated to a backend trait object.
 
 mod compile;
 mod dependencies;

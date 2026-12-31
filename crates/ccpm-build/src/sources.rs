@@ -1,4 +1,4 @@
-//! Source discovery for an application and its source-merged libraries.
+//! Source discovery for an application and its library dependencies.
 
 use std::fs;
 use std::path::{Path, PathBuf};
