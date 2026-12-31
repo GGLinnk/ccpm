@@ -1,9 +1,8 @@
 //! The artifact-packaging capability.
 
-use std::path::PathBuf;
-
 use ccpm_core::BackendKind;
 
+use crate::backend::output::BuiltFile;
 use crate::backend::packaging::PackageRequest;
 use crate::error::Result;
 
@@ -16,6 +15,6 @@ pub trait PackagingBackend: Send + Sync {
     /// Which backend provides this capability.
     fn kind(&self) -> BackendKind;
 
-    /// Package a linked executable, returning the produced artifact path.
-    fn package(&self, request: &PackageRequest) -> Result<PathBuf>;
+    /// Package a linked executable, returning the artifact and what its tools reported.
+    fn package(&self, request: &PackageRequest) -> Result<BuiltFile>;
 }

@@ -7,7 +7,7 @@ use ccpm_backend::{DebugBackend, Error, Result};
 use ccpm_core::BackendKind;
 use dkpm_toolchain::Devkitpro;
 
-use crate::process;
+use crate::process::ToolRuns;
 
 /// Deploys NRO artifacts to a device with the devkitPro NetLoader client.
 #[derive(Debug, Clone)]
@@ -39,7 +39,13 @@ impl DebugBackend for NativeDebugBackend {
     }
 
     fn deploy(&self, nro: &Path, host: Option<&str>) -> Result<()> {
-        process::run(&mut self.deploy_command(nro, host), "nxlink")
+        let mut runs = ToolRuns::default();
+        runs.run(&mut self.deploy_command(nro, host), "nxlink")?;
+        // A deployment answers with no file that could carry what it reported.
+        for diagnostic in runs.into_diagnostics() {
+            tracing::warn!("{diagnostic}");
+        }
+        Ok(())
     }
 
     fn attach_gdb(&self, _nro: &Path) -> Result<()> {

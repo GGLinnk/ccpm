@@ -2,10 +2,12 @@
 
 mod build;
 mod debug;
+mod output;
 mod package;
 mod packaging;
 
 pub use build::{BuildBackend, CompileLanguage, CompileUnit, LinkSpec};
 pub use debug::DebugBackend;
+pub use output::{BuiltFile, Diagnostic};
 pub use package::{PackageBackend, PackageMeta};
 pub use packaging::{AppMetadata, PackageRequest, PackagingBackend};

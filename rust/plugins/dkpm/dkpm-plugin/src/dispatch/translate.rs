@@ -1,7 +1,6 @@
 //! Translating plugin requests into native-backend calls.
 
-use std::path::PathBuf;
-
+use ccpm_backend::BuiltFile;
 use ccpm_core::error_chain;
 use ccpm_plugin_protocol::{RemoteError, Reply, Request, Response};
 use ccpm_toolchain::ToolchainDescription;
@@ -44,22 +43,22 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
                 toolchain.toolchain,
             )))
         }
-        Request::Compile { unit } => artifact(require_toolchain(capabilities)?.build.compile(unit)),
-        Request::Archive { objects, output } => artifact(
+        Request::Compile { unit } => built(require_toolchain(capabilities)?.build.compile(unit)),
+        Request::Archive { objects, output } => built(
             require_toolchain(capabilities)?
                 .build
                 .archive(objects, output),
         ),
         Request::Link { objects, spec } => {
-            artifact(require_toolchain(capabilities)?.build.link(objects, spec))
+            built(require_toolchain(capabilities)?.build.link(objects, spec))
         }
-        Request::EmbedData { data_file, object } => artifact(
+        Request::EmbedData { data_file, object } => built(
             require_toolchain(capabilities)?
                 .build
                 .embed_data(data_file, object),
         ),
         Request::Package { request } => {
-            artifact(require_toolchain(capabilities)?.packaging.package(request))
+            built(require_toolchain(capabilities)?.packaging.package(request))
         }
         Request::Deploy { artifact, host } => done(
             require_toolchain(capabilities)?
@@ -91,9 +90,9 @@ fn done(result: ccpm_backend::Result<()>) -> Response {
     result.map(|()| Reply::Done).map_err(remote_error)
 }
 
-/// Map an artifact-path backend result onto a reply.
-fn artifact(result: ccpm_backend::Result<PathBuf>) -> Response {
-    result.map(Reply::Artifact).map_err(remote_error)
+/// Map the result of making a file onto a reply.
+fn built(result: ccpm_backend::Result<BuiltFile>) -> Response {
+    result.map(Reply::Built).map_err(remote_error)
 }
 
 /// Convert a backend error into the structured wire error type.
@@ -128,8 +127,8 @@ mod tests {
     use std::sync::Mutex;
 
     use ccpm_backend::{
-        BuildBackend, CompileUnit, DebugBackend, Error, LinkSpec, PackageBackend, PackageMeta,
-        PackageRequest, PackagingBackend, Result as BackendResult,
+        BuildBackend, CompileLanguage, CompileUnit, DebugBackend, Diagnostic, Error, LinkSpec,
+        PackageBackend, PackageMeta, PackageRequest, PackagingBackend, Result as BackendResult,
     };
     use ccpm_core::{BackendKind, Target};
     use ccpm_toolchain::Toolchain;
@@ -196,17 +195,20 @@ mod tests {
         fn kind(&self) -> BackendKind {
             BackendKind::native()
         }
-        fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
-            Ok(unit.object.clone())
+        fn compile(&self, unit: &CompileUnit) -> BackendResult<BuiltFile> {
+            Ok(BuiltFile {
+                path: unit.object.clone(),
+                diagnostics: vec![warning()],
+            })
         }
-        fn archive(&self, _objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
-            Ok(output.to_path_buf())
+        fn archive(&self, _objects: &[PathBuf], output: &Path) -> BackendResult<BuiltFile> {
+            Ok(BuiltFile::silent(output))
         }
-        fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
-            Ok(spec.output.clone())
+        fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<BuiltFile> {
+            Ok(BuiltFile::silent(&spec.output))
         }
-        fn embed_data(&self, _data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
-            Ok(object.to_path_buf())
+        fn embed_data(&self, _data_file: &Path, object: &Path) -> BackendResult<BuiltFile> {
+            Ok(BuiltFile::silent(object))
         }
     }
 
@@ -214,8 +216,10 @@ mod tests {
         fn kind(&self) -> BackendKind {
             BackendKind::native()
         }
-        fn package(&self, request: &PackageRequest) -> BackendResult<PathBuf> {
-            Ok(request.output_dir.join(&request.package_name))
+        fn package(&self, request: &PackageRequest) -> BackendResult<BuiltFile> {
+            Ok(BuiltFile::silent(
+                request.output_dir.join(&request.package_name),
+            ))
         }
     }
 
@@ -228,6 +232,14 @@ mod tests {
         }
         fn attach_gdb(&self, _nro: &Path) -> BackendResult<()> {
             Ok(())
+        }
+    }
+
+    /// What the stub compiler reports on every unit.
+    fn warning() -> Diagnostic {
+        Diagnostic {
+            tool: "cc".to_owned(),
+            text: "main.c:1: warning: unused variable".to_owned(),
         }
     }
 
@@ -313,17 +325,17 @@ mod tests {
         fn kind(&self) -> BackendKind {
             BackendKind::native()
         }
-        fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
+        fn compile(&self, unit: &CompileUnit) -> BackendResult<BuiltFile> {
             Stub.compile(unit)
         }
-        fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+        fn archive(&self, objects: &[PathBuf], output: &Path) -> BackendResult<BuiltFile> {
             *self.request.lock().unwrap() = Some((objects.to_vec(), output.to_path_buf()));
-            Ok(output.to_path_buf())
+            Ok(BuiltFile::silent(output))
         }
-        fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
+        fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<BuiltFile> {
             Stub.link(objects, spec)
         }
-        fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<PathBuf> {
+        fn embed_data(&self, data_file: &Path, object: &Path) -> BackendResult<BuiltFile> {
             Stub.embed_data(data_file, object)
         }
     }
@@ -348,7 +360,7 @@ mod tests {
 
         let response = dispatch(&request, &capabilities);
 
-        assert_eq!(response, Ok(Reply::Artifact(PathBuf::from("libfoo.a"))));
+        assert_eq!(response, Ok(Reply::Built(BuiltFile::silent("libfoo.a"))));
         assert_eq!(
             archiver.request.into_inner().unwrap(),
             Some((objects, PathBuf::from("libfoo.a"))),
@@ -364,7 +376,31 @@ mod tests {
 
         let response = dispatch(&request, &capabilities());
 
-        assert_eq!(response, Ok(Reply::Artifact(PathBuf::from("obj/blob.o"))));
+        assert_eq!(response, Ok(Reply::Built(BuiltFile::silent("obj/blob.o"))));
+    }
+
+    #[test]
+    fn a_compile_reply_carries_what_the_compiler_reported() {
+        let request = Request::Compile {
+            unit: CompileUnit {
+                source: PathBuf::from("main.c"),
+                object: PathBuf::from("main.o"),
+                language: CompileLanguage::C,
+                include_dirs: Vec::new(),
+                defines: Vec::new(),
+                flags: Vec::new(),
+            },
+        };
+
+        let response = dispatch(&request, &capabilities());
+
+        assert_eq!(
+            response,
+            Ok(Reply::Built(BuiltFile {
+                path: PathBuf::from("main.o"),
+                diagnostics: vec![warning()],
+            })),
+        );
     }
 
     #[test]

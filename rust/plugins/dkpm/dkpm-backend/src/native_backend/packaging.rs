@@ -1,13 +1,13 @@
 //! Native packaging backend.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-use ccpm_backend::{AppMetadata, PackageRequest, PackagingBackend, Result};
+use ccpm_backend::{AppMetadata, BuiltFile, PackageRequest, PackagingBackend, Result};
 use ccpm_core::BackendKind;
 use dkpm_toolchain::{Devkitpro, SwitchTarget};
 
-use crate::process;
+use crate::process::ToolRuns;
 
 /// Produces Switch NRO artifacts with devkitPro tools.
 #[derive(Debug, Clone)]
@@ -70,18 +70,19 @@ impl PackagingBackend for NativePackagingBackend {
         BackendKind::native()
     }
 
-    fn package(&self, request: &PackageRequest) -> Result<PathBuf> {
+    fn package(&self, request: &PackageRequest) -> Result<BuiltFile> {
+        let mut runs = ToolRuns::default();
         // Write the NACP metadata blob.
         let nacp = request
             .output_dir
             .join(format!("{}.nacp", request.package_name));
-        process::run(&mut self.nacp_command(&request.metadata, &nacp), "nacptool")?;
+        runs.run(&mut self.nacp_command(&request.metadata, &nacp), "nacptool")?;
 
         // Build the romfs image when the package ships a bundle directory.
         let romfs = match &request.bundle_dir {
             Some(bundle_dir) => {
                 let image = request.output_dir.join("romfs.bin");
-                process::run(&mut self.romfs_command(bundle_dir, &image), "build_romfs")?;
+                runs.run(&mut self.romfs_command(bundle_dir, &image), "build_romfs")?;
                 Some(image)
             }
             None => None,
@@ -95,7 +96,7 @@ impl PackagingBackend for NativePackagingBackend {
         let artifact = request
             .output_dir
             .join(format!("{}.nro", request.package_name));
-        process::run(
+        runs.run(
             &mut self.nro_command(
                 &request.executable,
                 &artifact,
@@ -105,7 +106,7 @@ impl PackagingBackend for NativePackagingBackend {
             ),
             "elf2nro",
         )?;
-        Ok(artifact)
+        Ok(runs.built(artifact))
     }
 }
 

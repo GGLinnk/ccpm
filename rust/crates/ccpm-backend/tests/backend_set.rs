@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::{
-    AppMetadata, BackendSet, BuildBackend, CompileUnit, DebugBackend, Error, LinkSpec,
+    AppMetadata, BackendSet, BuildBackend, BuiltFile, CompileUnit, DebugBackend, Error, LinkSpec,
     PackageBackend, PackageMeta, PackageRequest, PackagingBackend, Result,
 };
 use ccpm_core::BackendKind;
@@ -44,16 +44,16 @@ impl BuildBackend for Unsupported {
     fn kind(&self) -> BackendKind {
         BackendKind::rust()
     }
-    fn compile(&self, _unit: &CompileUnit) -> Result<PathBuf> {
+    fn compile(&self, _unit: &CompileUnit) -> Result<BuiltFile> {
         Err(unsupported("compile"))
     }
-    fn archive(&self, _objects: &[PathBuf], _output: &Path) -> Result<PathBuf> {
+    fn archive(&self, _objects: &[PathBuf], _output: &Path) -> Result<BuiltFile> {
         Err(unsupported("archive"))
     }
-    fn link(&self, _objects: &[PathBuf], _spec: &LinkSpec) -> Result<PathBuf> {
+    fn link(&self, _objects: &[PathBuf], _spec: &LinkSpec) -> Result<BuiltFile> {
         Err(unsupported("link"))
     }
-    fn embed_data(&self, _data_file: &Path, _object: &Path) -> Result<PathBuf> {
+    fn embed_data(&self, _data_file: &Path, _object: &Path) -> Result<BuiltFile> {
         Err(unsupported("embed_data"))
     }
 }
@@ -62,7 +62,7 @@ impl PackagingBackend for Unsupported {
     fn kind(&self) -> BackendKind {
         BackendKind::rust()
     }
-    fn package(&self, _request: &PackageRequest) -> Result<PathBuf> {
+    fn package(&self, _request: &PackageRequest) -> Result<BuiltFile> {
         Err(unsupported("package"))
     }
 }

@@ -4,11 +4,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ccpm_backend::{BuildBackend, CompileLanguage, CompileUnit, Error, LinkSpec, Result};
+use ccpm_backend::{
+    BuildBackend, BuiltFile, CompileLanguage, CompileUnit, Error, LinkSpec, Result,
+};
 use ccpm_core::BackendKind;
 use dkpm_toolchain::{Devkitpro, SwitchTarget};
 
-use crate::process;
+use crate::process::ToolRuns;
 
 /// Compiles and links by driving the devkitA64 toolchain.
 #[derive(Debug, Clone)]
@@ -98,44 +100,48 @@ impl BuildBackend for NativeBuildBackend {
         BackendKind::native()
     }
 
-    fn compile(&self, unit: &CompileUnit) -> Result<PathBuf> {
-        process::run(&mut self.compile_command(unit), "aarch64-none-elf-gcc")?;
-        Ok(unit.object.clone())
+    fn compile(&self, unit: &CompileUnit) -> Result<BuiltFile> {
+        let mut runs = ToolRuns::default();
+        runs.run(&mut self.compile_command(unit), "aarch64-none-elf-gcc")?;
+        Ok(runs.built(&unit.object))
     }
 
-    fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<PathBuf> {
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> Result<BuiltFile> {
         remove_if_present(output)?;
-        process::run(
+        let mut runs = ToolRuns::default();
+        runs.run(
             &mut self.archive_command(objects, output),
             "aarch64-none-elf-gcc-ar",
         )?;
-        Ok(output.to_path_buf())
+        Ok(runs.built(output))
     }
 
-    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<PathBuf> {
-        process::run(
+    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> Result<BuiltFile> {
+        let mut runs = ToolRuns::default();
+        runs.run(
             &mut self.link_command(objects, spec),
             "aarch64-none-elf-gcc",
         )?;
-        Ok(spec.output.clone())
+        Ok(runs.built(&spec.output))
     }
 
-    fn embed_data(&self, data_file: &Path, object: &Path) -> Result<PathBuf> {
+    fn embed_data(&self, data_file: &Path, object: &Path) -> Result<BuiltFile> {
         let assembly_path = object.with_extension("s");
+        let mut runs = ToolRuns::default();
 
         let mut bin2s = Command::new(self.devkitpro.tool("bin2s"));
         bin2s.arg(data_file);
         self.devkitpro.apply_env(&mut bin2s);
-        let assembly = process::capture(&mut bin2s, "bin2s")?;
+        let assembly = runs.capture(&mut bin2s, "bin2s")?;
         std::fs::write(&assembly_path, assembly).map_err(|source| Error::Io {
             source: Box::new(source),
         })?;
 
-        process::run(
+        runs.run(
             &mut self.assemble_command(&assembly_path, object),
             "aarch64-none-elf-gcc",
         )?;
-        Ok(object.to_path_buf())
+        Ok(runs.built(object))
     }
 }
 

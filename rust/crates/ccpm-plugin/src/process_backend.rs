@@ -5,8 +5,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ccpm_backend::{
-    BuildBackend, CompileUnit, DebugBackend, LinkSpec, PackageBackend, PackageMeta, PackageRequest,
-    PackagingBackend,
+    BuildBackend, BuiltFile, CompileUnit, DebugBackend, LinkSpec, PackageBackend, PackageMeta,
+    PackageRequest, PackagingBackend,
 };
 use ccpm_core::{BackendKind, Target};
 use ccpm_logging::LogSettings;
@@ -176,10 +176,10 @@ impl ProcessBackend {
     }
 }
 
-/// Extract an artifact path from a reply, or report a protocol violation.
-fn expect_artifact(reply: Reply) -> ccpm_backend::Result<PathBuf> {
+/// Extract the file made from a reply, or report a protocol violation.
+fn expect_built(reply: Reply) -> ccpm_backend::Result<BuiltFile> {
     match reply {
-        Reply::Artifact(path) => Ok(path),
+        Reply::Built(built) => Ok(built),
         other => Err(unexpected(other)),
     }
 }
@@ -247,26 +247,26 @@ impl BuildBackend for ProcessBackend {
         self.inner.backend.clone()
     }
 
-    fn compile(&self, unit: &CompileUnit) -> ccpm_backend::Result<PathBuf> {
-        expect_artifact(self.call(Request::Compile { unit: unit.clone() })?)
+    fn compile(&self, unit: &CompileUnit) -> ccpm_backend::Result<BuiltFile> {
+        expect_built(self.call(Request::Compile { unit: unit.clone() })?)
     }
 
-    fn archive(&self, objects: &[PathBuf], output: &Path) -> ccpm_backend::Result<PathBuf> {
-        expect_artifact(self.call(Request::Archive {
+    fn archive(&self, objects: &[PathBuf], output: &Path) -> ccpm_backend::Result<BuiltFile> {
+        expect_built(self.call(Request::Archive {
             objects: objects.to_vec(),
             output: output.to_path_buf(),
         })?)
     }
 
-    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> ccpm_backend::Result<PathBuf> {
-        expect_artifact(self.call(Request::Link {
+    fn link(&self, objects: &[PathBuf], spec: &LinkSpec) -> ccpm_backend::Result<BuiltFile> {
+        expect_built(self.call(Request::Link {
             objects: objects.to_vec(),
             spec: spec.clone(),
         })?)
     }
 
-    fn embed_data(&self, data_file: &Path, object: &Path) -> ccpm_backend::Result<PathBuf> {
-        expect_artifact(self.call(Request::EmbedData {
+    fn embed_data(&self, data_file: &Path, object: &Path) -> ccpm_backend::Result<BuiltFile> {
+        expect_built(self.call(Request::EmbedData {
             data_file: data_file.to_path_buf(),
             object: object.to_path_buf(),
         })?)
@@ -278,8 +278,8 @@ impl PackagingBackend for ProcessBackend {
         self.inner.backend.clone()
     }
 
-    fn package(&self, request: &PackageRequest) -> ccpm_backend::Result<PathBuf> {
-        expect_artifact(self.call(Request::Package {
+    fn package(&self, request: &PackageRequest) -> ccpm_backend::Result<BuiltFile> {
+        expect_built(self.call(Request::Package {
             request: request.clone(),
         })?)
     }
@@ -309,6 +309,7 @@ mod tests {
     use std::io::pipe;
     use std::thread;
 
+    use ccpm_backend::Diagnostic;
     use ccpm_core::Target;
     use ccpm_plugin_protocol::{
         Capability, Hello, PROTOCOL_VERSION, RemoteError, Response, read_message, write_message,
@@ -383,6 +384,11 @@ mod tests {
         connect(connection).unwrap()
     }
 
+    /// The reply of a plugin that made `path` and reported nothing.
+    fn built(path: impl Into<PathBuf>) -> Reply {
+        Reply::Built(BuiltFile::silent(path))
+    }
+
     #[test]
     fn a_request_for_an_undeclared_capability_never_reaches_the_plugin() {
         let (request_reader, request_writer) = pipe().unwrap();
@@ -399,7 +405,7 @@ mod tests {
             // It would serve an archive, so only the host can refuse one.
             while let Ok(request) = read_message::<_, Request>(&mut input) {
                 let response: Response = match request {
-                    Request::Archive { output, .. } => Ok(Reply::Artifact(output)),
+                    Request::Archive { output, .. } => Ok(built(output)),
                     _ => Err(RemoteError::ToolchainNotInstalled),
                 };
                 write_message(&mut output, &response).unwrap();
@@ -433,9 +439,17 @@ mod tests {
     }
 
     #[test]
-    fn a_compile_request_returns_the_artifact_path() {
-        let backend = connect_fake(|request| match request {
-            Request::Compile { .. } => Ok(Reply::Artifact(PathBuf::from("out/main.o"))),
+    fn a_compile_request_returns_the_object_and_what_the_compiler_reported() {
+        let reported = BuiltFile {
+            path: PathBuf::from("out/main.o"),
+            diagnostics: vec![Diagnostic {
+                tool: "cc".to_owned(),
+                text: "main.cpp:1: warning: unused variable".to_owned(),
+            }],
+        };
+        let answered = reported.clone();
+        let backend = connect_fake(move |request| match request {
+            Request::Compile { .. } => Ok(Reply::Built(answered.clone())),
             _ => Ok(Reply::Done),
         });
         let unit = CompileUnit {
@@ -446,14 +460,14 @@ mod tests {
             defines: Vec::new(),
             flags: Vec::new(),
         };
-        assert_eq!(backend.compile(&unit).unwrap(), PathBuf::from("out/main.o"));
+        assert_eq!(backend.compile(&unit).unwrap(), reported);
     }
 
     #[test]
     fn an_archive_request_carries_its_objects_and_output() {
         let backend = connect_fake(|request| match request {
             Request::Archive { objects, output } if objects == [PathBuf::from("a.o")] => {
-                Ok(Reply::Artifact(output))
+                Ok(built(output))
             }
             _ => Err(RemoteError::failed("unexpected request")),
         });
@@ -462,7 +476,7 @@ mod tests {
             .archive(&[PathBuf::from("a.o")], Path::new("libfoo.a"))
             .unwrap();
 
-        assert_eq!(archive, PathBuf::from("libfoo.a"));
+        assert_eq!(archive, BuiltFile::silent("libfoo.a"));
     }
 
     #[test]

@@ -1,8 +1,6 @@
 //! Replies a plugin sends back to the host.
 
-use std::path::PathBuf;
-
-use ccpm_backend::PackageMeta;
+use ccpm_backend::{BuiltFile, PackageMeta};
 use ccpm_toolchain::ToolchainDescription;
 use serde::{Deserialize, Serialize};
 
@@ -25,8 +23,8 @@ pub enum Reply {
     ResolvedMeta(Option<PackageMeta>),
     /// Whether a package is installed.
     Installed(bool),
-    /// A path the plugin produced: an object, executable, or final artifact.
-    Artifact(PathBuf),
+    /// A file the plugin made, object, library, executable or artifact, and its diagnostics.
+    Built(BuiltFile),
 }
 
 /// A plugin's answer to a [`Request`](crate::Request): a [`Reply`] on success

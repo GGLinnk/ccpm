@@ -10,8 +10,8 @@ mod backend_set;
 mod error;
 
 pub use backend::{
-    AppMetadata, BuildBackend, CompileLanguage, CompileUnit, DebugBackend, LinkSpec,
-    PackageBackend, PackageMeta, PackageRequest, PackagingBackend,
+    AppMetadata, BuildBackend, BuiltFile, CompileLanguage, CompileUnit, DebugBackend, Diagnostic,
+    LinkSpec, PackageBackend, PackageMeta, PackageRequest, PackagingBackend,
 };
 pub use backend_set::BackendSet;
 pub use error::{Error, Result};

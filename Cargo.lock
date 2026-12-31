@@ -667,7 +667,6 @@ dependencies = [
  "dkpm-toolchain",
  "tempfile",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
