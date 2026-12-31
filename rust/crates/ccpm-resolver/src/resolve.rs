@@ -86,8 +86,9 @@ impl Walker<'_> {
         self.resolve_dependencies(&dependencies, manifest_dir, &stated_by)
     }
 
-    /// Resolve every entry of the `[dependencies]` table `stated_by` declares, returning the sorted
-    /// names of the direct dependencies.
+    /// Resolve every entry of the `[dependencies]` table `stated_by` declares.
+    ///
+    /// Returns the sorted names of the direct dependencies.
     fn resolve_dependencies(
         &mut self,
         dependencies: &BTreeMap<String, Dependency>,
