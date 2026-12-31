@@ -6,6 +6,8 @@
 //! and packaging step is delegated to a backend trait object, so the
 //! pipeline is the same regardless of which backend executes it.
 
+mod compile;
+mod dependencies;
 mod error;
 mod fingerprint;
 mod flags;

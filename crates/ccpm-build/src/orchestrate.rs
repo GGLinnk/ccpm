@@ -5,17 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::{
-    AppMetadata, BackendSet, BuildBackend, CompileLanguage, CompileUnit, LinkSpec, PackageRequest,
+    AppMetadata, BackendSet, BuildBackend, CompileLanguage, LinkSpec, PackageRequest,
 };
 use ccpm_core::Profile;
 use ccpm_manifest::{BuildConfig, Dependency, LockedSource, Package, PackageKind};
 use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
-use rayon::prelude::*;
 
 use crate::error::{Error, Result};
 use crate::layout::BuildLayout;
-use crate::{fingerprint, flags, sources};
+use crate::{compile, dependencies, fingerprint, flags, sources};
 
 /// The inputs to a build.
 pub struct BuildRequest<'a> {
@@ -76,92 +75,82 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         .package()
         .ensure_installed(&registry_packages)?;
 
-    // Discover sources, including source-merged libraries.
-    let mut source_files = sources::discover_app_sources(&package.build, app_dir)?;
-    let merged = sources::merged_libraries(manifest, app_dir, &build_target)?;
-    source_files.extend(merged.sources);
-
     let layout = BuildLayout::new(app_dir, &build_target, request.profile);
     create_dir(&layout.object_dir())?;
 
-    // Assemble the include search path.
+    // Inputs shared by the application compile and every dependency compile.
+    let profile_config = request.package.effective_profile(request.profile);
+    let base_flags =
+        flags::arch_and_profile_flags(request.profile, &profile_config, request.toolchain);
+    let target_backend_defines =
+        flags::target_backend_defines(&build_target, &request.backends.build().kind());
+    let settings = compile::CompileSettings {
+        base_flags: &base_flags,
+        target_backend_defines: &target_backend_defines,
+        toolchain: request.toolchain,
+        build_backend: request.backends.build(),
+    };
+
+    // Build every library dependency: static ones into archives in the
+    // dependency cache, `merge = "source"` ones returned for inline compile.
+    let library_build =
+        dependencies::build_dependencies(manifest, app_dir, &build_target, &settings, &layout)?;
+
+    // The application's own sources, plus any source-merged libraries.
+    let mut source_files = sources::discover_app_sources(&package.build, app_dir)?;
+    source_files.extend(library_build.merged_sources.iter().cloned());
+
+    // The application sees its own includes, every library's exported
+    // includes, and the toolchain's system includes.
     let mut include_dirs: Vec<PathBuf> = package
         .build
         .includes
         .iter()
         .map(|dir| app_dir.join(dir))
         .collect();
-    include_dirs.extend(merged.include_dirs);
+    include_dirs.extend(library_build.include_dirs.iter().cloned());
     include_dirs.extend(request.toolchain.system_include_dirs());
 
-    // Compose flags.
-    let profile_config = request.package.effective_profile(request.profile);
-    let base_flags =
-        flags::arch_and_profile_flags(request.profile, &profile_config, request.toolchain);
-    let cxx_flags = flags::cxx_only_flags(&package.build);
-    let c_flags = flags::c_only_flags(&package.build);
-    let mut defines = flags::all_defines(&package.build, request.toolchain);
-    defines.extend(flags::target_backend_defines(
-        &request.toolchain.target(),
-        &request.backends.build().kind(),
-    ));
-
-    // A compile-flag change forces every unit to be rebuilt.
-    let language_flags: Vec<String> = cxx_flags.iter().chain(c_flags.iter()).cloned().collect();
+    // A change to the application's own compile inputs forces it to rebuild.
+    let app_cxx = flags::cxx_only_flags(&package.build);
+    let app_c = flags::c_only_flags(&package.build);
+    let language_flags: Vec<String> = app_cxx.iter().chain(app_c.iter()).cloned().collect();
+    let mut app_defines = flags::all_defines(&package.build, request.toolchain);
+    app_defines.extend(target_backend_defines.iter().cloned());
     let fingerprint_value =
-        compose_fingerprint(&base_flags, &language_flags, &defines, &include_dirs);
+        compose_fingerprint(&base_flags, &language_flags, &app_defines, &include_dirs);
     let forced =
         fingerprint::read(&layout.fingerprint()).as_deref() != Some(fingerprint_value.as_str());
 
-    // Build the compile units.
-    let units: Vec<CompileUnit> = source_files
-        .iter()
-        .map(|source| {
-            let mut unit_flags = base_flags.clone();
-            match source.language {
-                CompileLanguage::Cpp => unit_flags.extend(cxx_flags.iter().cloned()),
-                CompileLanguage::C => unit_flags.extend(c_flags.iter().cloned()),
-            }
-            CompileUnit {
-                source: source.path.clone(),
-                object: layout.object_for(&source.path),
-                language: source.language,
-                include_dirs: include_dirs.clone(),
-                defines: defines.clone(),
-                flags: unit_flags,
-            }
-        })
-        .collect();
-
-    // Compile in parallel, skipping units that are already up to date.
-    let build_backend = request.backends.build();
-    let stale: Vec<&CompileUnit> = units
-        .iter()
-        .filter(|unit| forced || fingerprint::is_stale(&unit.source, &unit.object))
-        .collect();
-    let compiled = stale.len();
-    let up_to_date = units.len() - compiled;
+    // Compile the application's sources.
+    let app = compile::compile_package(
+        &source_files,
+        &package.build,
+        &include_dirs,
+        &settings,
+        forced,
+        &layout,
+    )?;
+    let compiled = app.compiled + library_build.compiled;
+    let up_to_date = (source_files.len() - app.compiled) + library_build.up_to_date;
     tracing::info!(
         compiling = compiled,
         up_to_date,
-        units = units.len(),
-        "compiling translation units",
+        "compiling translation units"
     );
-    stale
-        .par_iter()
-        .map(|unit| {
-            tracing::debug!(source = %unit.source.display(), "compiling unit");
-            build_backend.compile(unit).map(|_| ())
-        })
-        .collect::<core::result::Result<Vec<()>, ccpm_backend::Error>>()?;
 
     // Embed raw data files and collect every object to link.
-    let mut objects: Vec<PathBuf> = units.iter().map(|unit| unit.object.clone()).collect();
+    let build_backend = request.backends.build();
+    let mut objects: Vec<PathBuf> = app.objects.clone();
     objects.extend(embed_data(&package.build, app_dir, &layout, build_backend)?);
 
-    // Link, unless the ELF is already current.
+    // Link, unless the ELF is current and nothing changed.
     let elf = layout.elf(&package.name);
-    if compiled > 0 || forced || !elf.exists() {
+    let link_with_cxx = library_build.needs_cxx_link
+        || source_files
+            .iter()
+            .any(|source| source.language == CompileLanguage::Cpp);
+    if app.compiled > 0 || library_build.compiled > 0 || forced || !elf.exists() {
         let mut link_flags = request.toolchain.link_flags();
         link_flags.push(format!("-Wl,-Map,{}", elf.with_extension("map").display()));
         if profile_config
@@ -181,10 +170,9 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
                 &registry_link_names(&target_dependencies),
                 request.toolchain,
             ),
+            archives: library_build.archives.clone(),
             flags: link_flags,
-            link_with_cxx: units
-                .iter()
-                .any(|unit| unit.language == CompileLanguage::Cpp),
+            link_with_cxx,
         };
         tracing::info!(elf = %elf.display(), objects = objects.len(), "linking");
         build_backend.link(&objects, &spec)?;
@@ -308,8 +296,8 @@ mod tests {
     use std::fs;
 
     use ccpm_backend::{
-        DebugBackend, Error as BackendError, PackageBackend, PackageMeta, PackagingBackend,
-        Result as BackendResult,
+        CompileUnit, DebugBackend, Error as BackendError, PackageBackend, PackageMeta,
+        PackagingBackend, Result as BackendResult,
     };
     use ccpm_core::{BackendKind, Target};
     use tempfile::TempDir;
@@ -326,6 +314,10 @@ mod tests {
         fn compile(&self, unit: &CompileUnit) -> BackendResult<PathBuf> {
             write_stub(&unit.object);
             Ok(unit.object.clone())
+        }
+        fn archive(&self, _objects: &[PathBuf], output: &Path) -> BackendResult<PathBuf> {
+            write_stub(output);
+            Ok(output.to_path_buf())
         }
         fn link(&self, _objects: &[PathBuf], spec: &LinkSpec) -> BackendResult<PathBuf> {
             write_stub(&spec.output);
@@ -524,11 +516,55 @@ includes = ["include"]
         })
         .unwrap();
 
-        // The app source and the source-merged library source were compiled.
+        // The app source compiled, and the path library compiled into its own
+        // static archive (the default cargo-style merge mode).
         assert_eq!(report.compiled, 2);
         assert!(report.artifact.is_file());
         assert!(report.elf.is_file());
         assert!(project.path().join("ccpm.lock").is_file());
+        let archive = project
+            .path()
+            .join("target/switch/dev/deps/libnxdisplaylib.a");
+        assert!(
+            archive.is_file(),
+            "the path library is built into an archive"
+        );
+    }
+
+    #[test]
+    fn a_source_merge_library_is_compiled_inline_without_an_archive() {
+        let temp = TempDir::new().unwrap();
+        let app = temp.path();
+        fs::write(app.join("ccpm.toml"), APP_MANIFEST).unwrap();
+        fs::create_dir_all(app.join("source")).unwrap();
+        fs::write(app.join("source").join("main.cpp"), "int main() {}").unwrap();
+        let lib = app.join("displaylib");
+        fs::create_dir_all(lib.join("source")).unwrap();
+        // The library opts into source-merge instead of the static default.
+        fs::write(
+            lib.join("ccpm.toml"),
+            "[package]\nname = \"nxdisplaylib\"\nversion = \"0.3.0\"\nlanguage = \"cpp\"\nkind = \"lib\"\n\n\
+             [lib]\nsources = [\"source\"]\nincludes = [\"include\"]\nmerge = \"source\"\n",
+        )
+        .unwrap();
+        fs::write(lib.join("source").join("disp.cpp"), "void disp() {}").unwrap();
+
+        let package = LoadedPackage::discover(app).unwrap();
+        let backends = mock_backends();
+        let report = build(&BuildRequest {
+            package: &package,
+            profile: Profile::Dev,
+            toolchain: &MockToolchain,
+            backends: &backends,
+        })
+        .unwrap();
+
+        // Both sources compiled, but the merged library produced no archive.
+        assert_eq!(report.compiled, 2);
+        assert!(
+            !app.join("target/switch/dev/deps/libnxdisplaylib.a")
+                .exists()
+        );
     }
 
     #[test]

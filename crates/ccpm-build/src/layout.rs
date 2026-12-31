@@ -31,6 +31,18 @@ impl BuildLayout {
         self.profile_dir.join("obj")
     }
 
+    /// The directory holding built dependency archives.
+    pub fn deps_dir(&self) -> PathBuf {
+        self.profile_dir.join("deps")
+    }
+
+    /// The static-archive path for a dependency package.
+    ///
+    /// The archive is named `lib<package>.a` so it links as `-l<package>`.
+    pub fn archive_for(&self, package_name: &str) -> PathBuf {
+        self.deps_dir().join(format!("lib{package_name}.a"))
+    }
+
     /// The object-file path for a source file.
     ///
     /// The source path is sanitised into a single flat name so that sources
