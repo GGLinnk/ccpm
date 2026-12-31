@@ -2,8 +2,7 @@
 //!
 //! Fetches repository sync databases over HTTPS, resolves package and group
 //! dependency closures, and downloads, verifies, and extracts packages into a
-//! prefix directory. No `dkp-pacman`, no system pacman, no C bindings beyond
-//! what the upstream ALPM crates pull in for descriptor parsing.
+//! prefix directory, without `dkp-pacman`, a system pacman or any C code.
 
 mod client;
 mod db;
