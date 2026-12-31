@@ -80,10 +80,7 @@ impl<'a> Planner<'a> {
     ///
     /// Returns its static archive, none when its sources are merged into its consumers.
     pub(crate) fn add_library(&mut self, library: &LoadedPackage) -> Result<Option<PathBuf>> {
-        let itself = Dependency::Path(PathDependency {
-            path: library.root().to_path_buf(),
-            links: None,
-        });
+        let itself = Dependency::Path(PathDependency::new(library.root()));
         let declared = BTreeMap::from([(library.name().to_owned(), itself)]);
         let dependencies = PathDependencies::walk(
             &declared,

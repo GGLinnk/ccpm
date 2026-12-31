@@ -91,10 +91,7 @@ fn members_of(
         .iter()
         .filter(built)
         .map(|member| {
-            let dependency = Dependency::Path(PathDependency {
-                path: member.root().to_path_buf(),
-                links: None,
-            });
+            let dependency = Dependency::Path(PathDependency::new(member.root()));
             (member.name().to_owned(), dependency)
         })
         .collect()

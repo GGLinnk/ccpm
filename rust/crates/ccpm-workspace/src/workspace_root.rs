@@ -173,16 +173,9 @@ fn warn_about_ignored_tables(manifest_path: &Path, manifest: &Manifest) {
 
 /// The paths every dependency table of a manifest names, whatever its target.
 fn declared_paths(manifest: &Manifest) -> impl Iterator<Item = &Path> {
-    let overlays = manifest
-        .targets
-        .iter()
-        .filter_map(|(_, spec)| spec.dependencies())
-        .flat_map(|table| table.values());
     manifest
-        .dependencies
-        .values()
-        .chain(overlays)
-        .filter_map(|dependency| match dependency {
+        .declared_dependencies()
+        .filter_map(|(_, dependency)| match dependency {
             Dependency::Path(path) => Some(path.path.as_path()),
             Dependency::Version(_) | Dependency::Git(_) | Dependency::Registry(_) => None,
         })

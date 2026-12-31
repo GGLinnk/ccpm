@@ -10,6 +10,7 @@ use crate::manifest::{GitDependency, PathDependency, RegistryDependency};
 /// the value selects the source. A bare version string or a table carrying
 /// neither `git` nor `path` is a provider/registry package; a `git` key is a
 /// git source; a `path` key is a local path.
+/// Every table form takes `optional`, `features` and `default-features`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Dependency {
@@ -48,6 +49,36 @@ impl Dependency {
             Dependency::Git(_) | Dependency::Path(_) => None,
         }
     }
+
+    /// Whether the dependency is left out until a feature activates it.
+    pub fn is_optional(&self) -> bool {
+        match self {
+            Dependency::Version(_) => false,
+            Dependency::Registry(registry) => registry.optional,
+            Dependency::Git(git) => git.optional,
+            Dependency::Path(path) => path.optional,
+        }
+    }
+
+    /// The features the entry asks of the package.
+    pub fn features(&self) -> &[String] {
+        match self {
+            Dependency::Version(_) => &[],
+            Dependency::Registry(registry) => &registry.features,
+            Dependency::Git(git) => &git.features,
+            Dependency::Path(path) => &path.features,
+        }
+    }
+
+    /// Whether the entry asks for the `default` feature of the package.
+    pub fn uses_default_features(&self) -> bool {
+        match self {
+            Dependency::Version(_) => true,
+            Dependency::Registry(registry) => registry.default_features,
+            Dependency::Git(git) => git.default_features,
+            Dependency::Path(path) => path.default_features,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +107,7 @@ links = "json-c""#,
             Dependency::Registry(RegistryDependency {
                 version: Some(">=0.15".to_owned()),
                 links: Some("json-c".to_owned()),
+                ..RegistryDependency::default()
             }),
         );
         assert_eq!(dependency.links(), Some("json-c"));
@@ -100,9 +132,8 @@ links = "json-c""#,
         assert_eq!(
             git,
             Dependency::Git(GitDependency {
-                git: "https://example.invalid/lib.git".to_owned(),
                 rev: Some("main".to_owned()),
-                links: None,
+                ..GitDependency::new("https://example.invalid/lib.git")
             }),
         );
         assert!(!git.is_registry());
@@ -113,10 +144,36 @@ links = "json-c""#,
         let path: Dependency = toml::from_str(r#"path = "../libs/displaylib""#).unwrap();
         assert_eq!(
             path,
-            Dependency::Path(PathDependency {
-                path: PathBuf::from("../libs/displaylib"),
-                links: None,
-            }),
+            Dependency::Path(PathDependency::new(PathBuf::from("../libs/displaylib"))),
         );
+    }
+
+    #[test]
+    fn a_dependency_is_always_built_with_its_default_features_unless_it_says_otherwise() {
+        for written in ["\"1.0\"", "{}", "{ path = \"a\" }", "{ git = \"b\" }"] {
+            let dependency = entry(written);
+
+            assert!(!dependency.is_optional(), "{written}");
+            assert!(dependency.uses_default_features(), "{written}");
+            assert!(dependency.features().is_empty(), "{written}");
+        }
+    }
+
+    #[test]
+    fn every_table_form_takes_the_keys_of_features() {
+        let keys = "optional = true, features = [\"tls\"], default-features = false";
+        for source in ["version = \"1\"", "path = \"a\"", "git = \"b\""] {
+            let dependency = entry(&format!("{{ {source}, {keys} }}"));
+
+            assert!(dependency.is_optional(), "{source}");
+            assert!(!dependency.uses_default_features(), "{source}");
+            assert_eq!(dependency.features(), ["tls"], "{source}");
+        }
+    }
+
+    /// The dependency an entry written `value` declares.
+    fn entry(value: &str) -> Dependency {
+        let mut table: toml::Table = toml::from_str(&format!("entry = {value}")).unwrap();
+        table.remove("entry").unwrap().try_into().unwrap()
     }
 }

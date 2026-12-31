@@ -31,6 +31,7 @@ pub fn run(args: &AddArgs) -> Result<()> {
         (version, links) => Dependency::Registry(RegistryDependency {
             version: version.cloned(),
             links: links.clone(),
+            ..RegistryDependency::default()
         }),
     };
     let edited =

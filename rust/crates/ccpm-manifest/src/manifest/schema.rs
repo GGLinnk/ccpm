@@ -85,6 +85,21 @@ impl Manifest {
         Ok(())
     }
 
+    /// Every declaration of every dependency table, `[dependencies]` then each target's overlay.
+    ///
+    /// A name declared in several tables comes once for each.
+    pub fn declared_dependencies(&self) -> impl Iterator<Item = (&str, &Dependency)> {
+        let overlays = self
+            .targets
+            .iter()
+            .filter_map(|(_, spec)| spec.dependencies())
+            .flatten();
+        self.dependencies
+            .iter()
+            .chain(overlays)
+            .map(|(name, dependency)| (name.as_str(), dependency))
+    }
+
     /// The effective dependencies for a build target: the global
     /// `[dependencies]` table overlaid with the target's own
     /// `[targets.<target>.dependencies]` entries, which add to or override the
