@@ -10,7 +10,7 @@ use ccpm_backend::{
 };
 use ccpm_core::BackendKind;
 use ccpm_logging::LogSettings;
-use ccpm_plugin_protocol::{RemoteError, Reply, Request};
+use ccpm_plugin_protocol::{Ready, RemoteError, Reply, Request};
 use ccpm_toolchain::ToolchainDescription;
 
 use crate::connection::{PluginConnection, backend_error};
@@ -30,6 +30,8 @@ pub struct ProcessBackend {
 struct Inner {
     connection: Mutex<PluginConnection>,
     backend: BackendKind,
+    /// What the plugin declared when the connection opened.
+    ready: Ready,
     /// `None` when the plugin has no toolchain, or why it could not describe one.
     toolchain: core::result::Result<Option<ToolchainDescription>, RemoteError>,
     process: Mutex<Option<Child>>,
@@ -82,7 +84,7 @@ impl ProcessBackend {
         log: LogSettings,
         process: Option<Child>,
     ) -> Result<Self> {
-        connection.handshake(log)?;
+        let ready = connection.handshake(log)?;
         let answer = connection
             .exchange(&Request::ToolchainInfo)
             .map_err(|source| Error::ToolchainQuery { source })?;
@@ -103,6 +105,7 @@ impl ProcessBackend {
             inner: Arc::new(Inner {
                 connection: Mutex::new(connection),
                 backend,
+                ready,
                 toolchain,
                 process: Mutex::new(process),
             }),
@@ -124,7 +127,17 @@ impl ProcessBackend {
     }
 
     /// Send one request over the shared connection.
+    ///
+    /// A request of a capability the plugin did not declare is refused without being sent.
     fn call(&self, request: Request) -> ccpm_backend::Result<Reply> {
+        if let Some(capability) = request.capability()
+            && !self.inner.ready.capabilities.contains(&capability)
+        {
+            return Err(ccpm_backend::Error::BackendUnsupported {
+                backend: self.inner.backend.clone(),
+                capability: capability.name(),
+            });
+        }
         let mut connection = self
             .inner
             .connection
@@ -271,7 +284,7 @@ mod tests {
 
     use ccpm_core::Target;
     use ccpm_plugin_protocol::{
-        Hello, PROTOCOL_VERSION, Ready, RemoteError, Response, read_message, write_message,
+        Capability, Hello, PROTOCOL_VERSION, RemoteError, Response, read_message, write_message,
     };
 
     use super::*;
@@ -298,7 +311,12 @@ mod tests {
             name: "fake".to_owned(),
             version: "0.1.0".to_owned(),
             targets: vec![Target::new("switch").unwrap()],
-            capabilities: Vec::new(),
+            capabilities: vec![
+                Capability::Package,
+                Capability::Build,
+                Capability::Packaging,
+                Capability::Debug,
+            ],
         }
     }
 
@@ -336,6 +354,45 @@ mod tests {
         });
         let connection = PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
         connect(connection).unwrap()
+    }
+
+    #[test]
+    fn a_request_for_an_undeclared_capability_never_reaches_the_plugin() {
+        let (request_reader, request_writer) = pipe().unwrap();
+        let (reply_reader, reply_writer) = pipe().unwrap();
+        thread::spawn(move || {
+            let mut input = request_reader;
+            let mut output = reply_writer;
+            let _hello: Hello = read_message(&mut input).unwrap();
+            let package_only = Ready {
+                capabilities: vec![Capability::Package],
+                ..ready()
+            };
+            write_message(&mut output, &package_only).unwrap();
+            // It would serve an archive, so only the host can refuse one.
+            while let Ok(request) = read_message::<_, Request>(&mut input) {
+                let response: Response = match request {
+                    Request::Archive { output, .. } => Ok(Reply::Artifact(output)),
+                    _ => Err(RemoteError::ToolchainNotInstalled),
+                };
+                write_message(&mut output, &response).unwrap();
+            }
+        });
+        let connection = PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
+        let backend = connect(connection).unwrap();
+
+        let refused = backend.archive(&[], Path::new("libfoo.a"));
+
+        assert!(
+            matches!(
+                refused,
+                Err(ccpm_backend::Error::BackendUnsupported {
+                    capability: "build",
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
     }
 
     #[test]

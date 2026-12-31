@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use ccpm_backend::{CompileUnit, LinkSpec, PackageRequest};
 use serde::{Deserialize, Serialize};
 
+use crate::capability::Capability;
+
 /// A single capability call from the host to a plugin.
 ///
 /// Each variant maps to one method of the `ccpm-backend` capability traits or of `Toolchain`.
@@ -79,6 +81,28 @@ pub enum Request {
         /// The deployed artifact.
         artifact: PathBuf,
     },
+}
+
+impl Request {
+    /// The capability a plugin declares in order to be sent this request.
+    ///
+    /// The toolchain query belongs to none.
+    pub fn capability(&self) -> Option<Capability> {
+        match self {
+            Request::ToolchainInfo => None,
+            Request::RefreshIndexes
+            | Request::Search { .. }
+            | Request::ResolvedMeta { .. }
+            | Request::Installed { .. }
+            | Request::EnsureInstalled { .. } => Some(Capability::Package),
+            Request::Compile { .. }
+            | Request::Archive { .. }
+            | Request::Link { .. }
+            | Request::EmbedData { .. } => Some(Capability::Build),
+            Request::Package { .. } => Some(Capability::Packaging),
+            Request::Deploy { .. } | Request::AttachGdb { .. } => Some(Capability::Debug),
+        }
+    }
 }
 
 #[cfg(test)]

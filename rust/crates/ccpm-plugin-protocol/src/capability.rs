@@ -23,3 +23,16 @@ pub enum Capability {
     #[serde(other)]
     Unrecognized,
 }
+
+impl Capability {
+    /// The name a `plugin.toml` declares the capability under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Capability::Package => "package",
+            Capability::Build => "build",
+            Capability::Packaging => "packaging",
+            Capability::Debug => "debug",
+            Capability::Unrecognized => "unrecognized",
+        }
+    }
+}

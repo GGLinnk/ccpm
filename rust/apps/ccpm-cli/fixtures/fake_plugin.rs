@@ -8,7 +8,8 @@ use std::env;
 use std::io;
 
 use ccpm_plugin_protocol::{
-    Error, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message, write_message,
+    Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message,
+    write_message,
 };
 
 /// What the fake plugin reads of the host's opening message.
@@ -33,7 +34,12 @@ fn main() -> Result<(), Error> {
             name: "fake".to_owned(),
             version: "0.0.0".to_owned(),
             targets: Vec::new(),
-            capabilities: Vec::new(),
+            capabilities: vec![
+                Capability::Package,
+                Capability::Build,
+                Capability::Packaging,
+                Capability::Debug,
+            ],
         },
     )?;
     loop {
