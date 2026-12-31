@@ -78,6 +78,20 @@ pub enum FeatureTableError {
         dependency: String,
     },
 
+    /// Two features whose names give one preprocessor define.
+    #[error(
+        "features `{first}` and `{second}` would both be the define {define}, \
+         so no source could tell them apart; rename one"
+    )]
+    SharedDefine {
+        /// The feature whose name comes first.
+        first: String,
+        /// The other one.
+        second: String,
+        /// The define both give.
+        define: String,
+    },
+
     /// Features that include one another.
     #[error("features include one another in a cycle: {}", .cycle.join(" -> "))]
     Cycle {

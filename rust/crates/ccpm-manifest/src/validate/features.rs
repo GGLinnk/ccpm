@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ccpm_core::feature_define;
 use unicode_ident::{is_xid_continue, is_xid_start};
 
 use crate::feature::{FeatureTable, FeatureValue};
@@ -94,7 +95,25 @@ fn check_table(manifest: &Manifest) -> Result<(), FeatureTableError> {
             dependency: (*dependency).to_owned(),
         });
     }
+    check_defines(&table)?;
     check_cycles(&table)
+}
+
+/// Refuse two features that source code would see as one.
+fn check_defines(table: &FeatureTable) -> Result<(), FeatureTableError> {
+    let mut defined: BTreeMap<String, &str> = BTreeMap::new();
+    for (feature, _) in table.iter() {
+        let define = feature_define(feature);
+        if let Some(first) = defined.get(&define) {
+            return Err(FeatureTableError::SharedDefine {
+                first: (*first).to_owned(),
+                second: feature.to_owned(),
+                define,
+            });
+        }
+        defined.insert(define, feature);
+    }
+    Ok(())
 }
 
 /// Whether `name` may name a feature.
@@ -351,6 +370,24 @@ mod tests {
                 "{value:?}",
             );
         }
+    }
+
+    #[test]
+    fn refuses_two_features_that_give_one_define() {
+        for features in ["a-b = []\na_b = []", "Tls = []\ntls = []"] {
+            assert!(
+                matches!(
+                    table_violation(features),
+                    Some(FeatureTableError::SharedDefine { .. })
+                ),
+                "{features}",
+            );
+        }
+        // The implicit feature of an optional dependency is one of them.
+        assert!(matches!(
+            table_violation("Curl = []\n"),
+            Some(FeatureTableError::SharedDefine { define, .. }) if define == "CCPM_FEATURE_CURL",
+        ));
     }
 
     #[test]
