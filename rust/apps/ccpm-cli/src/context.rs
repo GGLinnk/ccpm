@@ -232,6 +232,7 @@ pub fn run_build(
         targets: &targets,
         lock_write,
         on_diagnostic: &|diagnostic| eprintln!("{diagnostic}"),
+        on_replacement: &|replacement| eprintln!("warning: {replacement}"),
     }) {
         Ok(report) => Ok(report),
         Err(BuildError::Backend(BackendError::MissingPackages {

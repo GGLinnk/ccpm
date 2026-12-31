@@ -1,6 +1,7 @@
 //! What the commands of `ccpm` do to `ccpm.lock`.
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::Output;
 
 use crate::{Home, printed};
@@ -35,11 +36,31 @@ impl Home {
         home
     }
 
+    /// The file the fake plugin records its installed packages in.
+    fn prefix(&self) -> PathBuf {
+        self.0.path().join("installed")
+    }
+
+    /// Make the installed packages be these, listed as `name=version,name=version`.
+    fn hold(&self, packages: &str) {
+        fs::write(self.prefix(), packages.replace(',', "\n")).unwrap();
+    }
+
+    /// The installed packages as `name=version`, in order of name.
+    fn held(&self) -> Vec<String> {
+        let text = fs::read_to_string(self.prefix()).unwrap_or_default();
+        let mut held: Vec<String> = text.lines().map(str::to_owned).collect();
+        held.sort();
+        held
+    }
+
     /// Run a command with a working fake plugin, whose source offers `packages`.
     fn offering(&self, packages: &str, arguments: &[&str], environment: &[(&str, &str)]) -> Output {
+        let prefix = self.prefix();
         let mut all = vec![
             ("FAKE_PLUGIN_TOOLCHAIN", "ready"),
             ("FAKE_PLUGIN_PACKAGES", packages),
+            ("FAKE_PLUGIN_PREFIX", prefix.to_str().unwrap()),
         ];
         all.extend_from_slice(environment);
         self.run(arguments, &all, "")
@@ -88,6 +109,7 @@ fn a_build_keeps_the_locked_version_until_an_update_moves_it() {
     let home = Home::locking();
     succeeded(&home.offering(FIRST, &["build"], &[]));
     let first = home.lock_text();
+    home.hold("");
 
     let printed = failed(&home.offering(NEXT, &["build"], &[]));
 
@@ -131,7 +153,8 @@ fn the_tree_shows_the_locked_versions_or_says_why_it_cannot() {
     let home = Home::locking();
     succeeded(&home.offering(FIRST, &["build"], &[]));
 
-    let shown = succeeded(&home.offering(FIRST, &["tree"], &[]));
+    let shown = succeeded(&home.offering(NEXT, &["tree"], &[]));
+    home.hold("");
     let refused = failed(&home.offering(NEXT, &["tree"], &[]));
 
     assert!(shown.contains("glm 1.0.0-1 (registry)"), "{shown}");
@@ -188,4 +211,69 @@ fn an_update_that_can_resolve_no_target_says_why() {
 
     assert!(printed.contains("switch"), "{printed}");
     assert!(home.lock_text().is_empty(), "{printed}");
+}
+
+#[test]
+fn a_build_uses_the_installed_copy_of_a_locked_version_whatever_the_source_serves() {
+    let home = Home::locking();
+    succeeded(&home.offering(FIRST, &["build"], &[]));
+    let first = home.lock_text();
+
+    for source in [NEXT, ""] {
+        succeeded(&home.offering(source, &["build"], &[]));
+
+        assert_eq!(home.lock_text(), first, "{source:?}");
+        assert_eq!(home.held(), ["glm=1.0.0-1"], "{source:?}");
+    }
+}
+
+#[test]
+fn a_locked_version_neither_installed_nor_served_is_refused_naming_what_is_installed() {
+    let home = Home::locking();
+    succeeded(&home.offering(FIRST, &["build"], &[]));
+    home.hold("glm=0.9.0-1");
+
+    let printed = failed(&home.offering(NEXT, &["build"], &[]));
+
+    for version in ["1.0.0-1", "1.1.0-1", "0.9.0-1 is installed"] {
+        assert!(printed.contains(version), "{version}: {printed}");
+    }
+    assert_eq!(home.held(), ["glm=0.9.0-1"]);
+}
+
+/// An application on `glm`, which also needs `curl` for `switch`, built once.
+fn built_on_glm_and_curl() -> Home {
+    let home = Home::locking();
+    home.application_on_glm(
+        "[targets.switch]\nbackends = [\"fake\"]\n\n\
+         [targets.switch.dependencies]\ncurl = {}\n",
+    );
+    succeeded(&home.offering(FIRST, &["build"], &[]));
+    home
+}
+
+#[test]
+fn installing_says_which_installed_version_it_replaces() {
+    let home = built_on_glm_and_curl();
+    home.hold("glm=1.0.0-1,curl=0.9.0-1");
+
+    let printed = succeeded(&home.offering(FIRST, &["--log-level", "off", "build"], &[]));
+
+    assert!(
+        printed.contains("curl 0.9.0-1 is installed, and is replaced by the locked 1.0.0-1"),
+        "{printed}"
+    );
+    assert!(!printed.contains("glm 1.0.0-1 is installed"), "{printed}");
+    assert_eq!(home.held(), ["curl=1.0.0-1", "glm=1.0.0-1"]);
+}
+
+#[test]
+fn installing_a_missing_package_leaves_an_installed_locked_one_the_source_moved_past() {
+    let home = built_on_glm_and_curl();
+    home.hold("glm=1.0.0-1");
+
+    let printed = succeeded(&home.offering("glm=1.1.0-1,curl=1.0.0-1", &["build"], &[]));
+
+    assert!(!printed.contains("is replaced"), "{printed}");
+    assert_eq!(home.held(), ["curl=1.0.0-1", "glm=1.0.0-1"]);
 }

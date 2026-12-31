@@ -5,6 +5,7 @@
 //! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes or deploys.
 //! `FAKE_PLUGIN_PACKAGES` lists the packages its source offers, as `name=version,name=version`.
 //! `FAKE_PLUGIN_TARGETS` lists the targets it declares, separated by commas, instead of `switch`.
+//! `FAKE_PLUGIN_PREFIX` names a file holding its installed packages, one `name=version` a line.
 //! A source holding `#warning` compiles with a diagnostic.
 
 use std::collections::BTreeMap;
@@ -13,7 +14,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use ccpm_backend::{BuiltFile, Diagnostic, PackageMeta};
+use ccpm_backend::{BuiltFile, Diagnostic, PackageMeta, PinnedPackage};
 use ccpm_core::Target;
 use ccpm_plugin_protocol::{
     Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response,
@@ -81,6 +82,11 @@ fn serve(request: Request) -> Response {
             default_libraries: Vec::new(),
         }),
         Request::EnsureInstalled { .. } => Reply::Done,
+        Request::Installed { name } => Reply::Installed(installed(&name)),
+        Request::Install { packages } => {
+            install(&packages)?;
+            Reply::Done
+        }
         Request::ResolvedMeta { name } => Reply::ResolvedMeta(offered(&name)),
         Request::Compile { unit } => {
             let source = fs::read_to_string(&unit.source).map_err(failed)?;
@@ -145,6 +151,42 @@ fn targets() -> Vec<Target> {
         .split(',')
         .map(|name| Target::new(name).expect("the tests name valid target identifiers"))
         .collect()
+}
+
+/// The installed packages, the version of each by name.
+fn prefix() -> BTreeMap<String, String> {
+    env::var_os("FAKE_PLUGIN_PREFIX")
+        .and_then(|path| fs::read_to_string(path).ok())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, version)| (name.to_owned(), version.to_owned()))
+        .collect()
+}
+
+/// The installed copy of `name`, none when there is none.
+fn installed(name: &str) -> Option<PinnedPackage> {
+    prefix().remove(name).map(|version| PinnedPackage {
+        name: name.to_owned(),
+        version,
+        checksum: None,
+    })
+}
+
+/// Record these packages as installed, when a prefix is named.
+fn install(packages: &[PinnedPackage]) -> Result<(), RemoteError> {
+    let Some(path) = env::var_os("FAKE_PLUGIN_PREFIX") else {
+        return Ok(());
+    };
+    let mut held = prefix();
+    for package in packages {
+        held.insert(package.name.clone(), package.version.clone());
+    }
+    let lines: Vec<String> = held
+        .iter()
+        .map(|(name, version)| format!("{name}={version}"))
+        .collect();
+    fs::write(path, lines.join("\n")).map_err(failed)
 }
 
 /// The package `name` as the source of the fake plugin offers it, none when it does not.
