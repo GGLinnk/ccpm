@@ -20,6 +20,7 @@ ccpm-build = { version = "0.1.0", path = "rust/crates/ccpm-build" }
 ccpm-ccpkg = { version = "0.1.0", path = "rust/providers/ccpkg" }
 ccpm-core = { version = "0.1.0", path = "rust/crates/ccpm-core" }
 ccpm-http = { version = "0.1.0", path = "rust/crates/ccpm-http" }
+ccpm-logging = { version = "0.1.0", path = "rust/crates/ccpm-logging" }
 ccpm-manifest = { version = "0.1.0", path = "rust/crates/ccpm-manifest" }
 ccpm-pacman = { version = "0.1.0", path = "rust/providers/pacman" }
 ccpm-plugin = { version = "0.1.0", path = "rust/crates/ccpm-plugin" }

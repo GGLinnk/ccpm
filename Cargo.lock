@@ -282,6 +282,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ccpm-logging"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+]
+
+[[package]]
 name = "ccpm-manifest"
 version = "0.1.0"
 dependencies = [
