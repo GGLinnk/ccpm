@@ -88,6 +88,21 @@ capabilities = [\"package\", \"build\", \"packaging\", \"debug\"]
     }
 
     #[test]
+    fn a_capability_of_a_later_release_does_not_hide_the_plugin() {
+        let manifest = PluginManifest::from_toml_str(
+            "[plugin]\nname = \"later\"\nversion = \"0.1.0\"\nprotocol-version = 9\n\
+             capabilities = [\"build\", \"a-later-capability\"]\n",
+        )
+        .unwrap();
+
+        assert_eq!(manifest.name, "later");
+        assert_eq!(
+            manifest.capabilities,
+            [Capability::Build, Capability::Unrecognized]
+        );
+    }
+
+    #[test]
     fn rejects_a_manifest_without_a_name() {
         assert!(PluginManifest::from_toml_str("[plugin]\nversion = \"0.1.0\"\n").is_err());
     }

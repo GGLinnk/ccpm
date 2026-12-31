@@ -19,4 +19,7 @@ pub enum Capability {
     Packaging,
     /// Deploying to and debugging on a device.
     Debug,
+    /// A capability of a later release, which this one has no request for.
+    #[serde(other)]
+    Unrecognized,
 }
