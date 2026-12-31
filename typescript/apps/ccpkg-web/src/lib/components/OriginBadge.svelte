@@ -45,7 +45,7 @@
 </script>
 
 {#if gitHref}
-	<!-- `relative z-2` keeps this link above a card-wide link laid at `z-1`. -->
+	<!-- Raised in the stacking order, so the link stays clickable over an overlay of its container. -->
 	<a
 		href={gitHref}
 		target="_blank"
