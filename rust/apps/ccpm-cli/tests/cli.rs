@@ -512,6 +512,35 @@ fn a_token_stored_without_its_registry_is_not_sent() {
 }
 
 #[test]
+fn a_token_file_that_is_not_read_is_named_and_kept() {
+    let home = Home::new();
+    fs::write(home.0.path().join("ccpm.toml"), DEMO_MANIFEST).unwrap();
+    let unread = home.0.path().join(".ccpm").join("ccpkg-token");
+    fs::create_dir_all(unread.parent().unwrap()).unwrap();
+    fs::write(&unread, "older-token").unwrap();
+
+    let publish = home.run(&["publish"], &[], "");
+    let login = home.run(&["login"], &[], TOKEN);
+
+    for output in [publish, login] {
+        let printed = printed(&output);
+        assert!(
+            printed.contains("ccpkg-token is no longer read and may be deleted"),
+            "{printed}"
+        );
+        assert!(!printed.contains("older-token"), "{printed}");
+    }
+    assert_eq!(fs::read_to_string(unread).unwrap(), "older-token");
+}
+
+#[test]
+fn login_says_nothing_of_a_token_file_that_is_not_there() {
+    let output = Home::new().run(&["login"], &[], TOKEN);
+
+    assert!(!printed(&output).contains("ccpkg-token"), "{output:?}");
+}
+
+#[test]
 fn login_takes_no_registry_from_a_project_file_and_says_so() {
     let home = Home::new();
     let project = home.project_naming("https://project.invalid");

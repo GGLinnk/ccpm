@@ -29,6 +29,7 @@ pub fn run(args: &PublishArgs) -> Result<()> {
     check_names(&metadata.name, manifest).context("no registry can serve this package")?;
 
     let home = home::home_dir().context("could not determine the home directory")?;
+    registry::warn_of_unread_token(&home);
     let registry = registry::publish_registry(args.registry.as_deref(), &cwd, &home)?;
     let address = registry.root().to_owned();
     let credentials_path = Credentials::path(&home);

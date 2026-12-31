@@ -22,6 +22,7 @@ pub fn run(args: &LoginArgs, source: Option<ValueSource>) -> Result<()> {
     }
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let home = home::home_dir().context("could not determine the home directory")?;
+    registry::warn_of_unread_token(&home);
     let registry = registry::login_registry(args.registry.as_deref(), &cwd, &home)?;
     let address = registry.root();
     let (token, origin) = match source {
