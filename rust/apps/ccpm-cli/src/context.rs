@@ -1,106 +1,124 @@
-//! Project-environment loading and backend-plugin resolution.
+//! Project loading and backend-plugin resolution.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use ccpm_backend::{BackendSet, Error as BackendError};
-use ccpm_build::{BuildReport, BuildRequest, Error as BuildError};
+use ccpm_build::{BuildReport, BuildRequest, Error as BuildError, TargetBuild};
 use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_logging::LogSettings;
 use ccpm_plugin::{PluginStore, ProcessBackend};
 use ccpm_toolchain::ToolchainDescription;
-use ccpm_workspace::LoadedPackage;
+use ccpm_workspace::{
+    Error as WorkspaceError, LoadedPackage, Project, Selection, TargetGroup, group_by_target,
+};
 
-/// The discovered project and its connection to a backend plugin.
-pub struct ProjectEnv {
-    /// The project package being operated on.
-    pub package: LoadedPackage,
-    /// The target operated on, one the plugin declares.
-    pub target: Target,
+/// The packages built for one target, and the running plugin of their backend.
+pub struct PluginGroup<'a> {
+    /// The packages, their target and their backend.
+    pub group: TargetGroup<'a>,
     /// The running plugin, serving every backend capability.
     pub plugin: ProcessBackend,
 }
 
-impl ProjectEnv {
-    /// Discover the project enclosing `start`, choose the target and its
-    /// backend, and start that backend's plugin.
-    ///
-    /// `target_override` and `backend_override` come from `--target` and
-    /// `--backend`; each falls back to the manifest's `[targets]` declaration.
-    /// The plugin takes `log`, the log settings of this process.
-    pub fn load(
-        start: &Path,
-        target_override: Option<&str>,
-        backend_override: Option<&str>,
-        log: &LogSettings,
-    ) -> Result<Self> {
-        let package = LoadedPackage::discover(start)
-            .context("no ccpm project found in the current directory or any parent")?;
-        let target = select_target(&package, target_override)?;
-        let backend = select_backend(&package, &target, backend_override)?;
-        let plugin = resolve_plugin(&backend, log)?;
-        plugin.require_target(&target)?;
-        Ok(ProjectEnv {
-            package,
-            target,
-            plugin,
-        })
-    }
+/// Discover the project enclosing `start`.
+pub fn discover_project(start: &Path) -> Result<Project> {
+    Project::discover(start).context("loading the ccpm project")
 }
 
-/// Choose the target to build: the `--target` value, or the manifest's
-/// default. The target must be declared in `[targets]`.
-fn select_target(package: &LoadedPackage, override_id: Option<&str>) -> Result<Target> {
-    let target = match override_id {
-        Some(id) => Target::new(id).context("invalid target identifier")?,
-        None => package.default_target().cloned().context(
-            "no target to build; declare one in [targets] (mark it `default = true` \
-             when there are several) or pass --target <name>",
-        )?,
-    };
-    if package.targets().get(&target).is_none() {
-        bail!("target {target} is not declared in [targets]; pass a declared --target");
-    }
-    Ok(target)
-}
-
-/// Choose the backend for `target`: the `--backend` value if it is one of the
-/// target's candidates, otherwise the target's first candidate.
-fn select_backend(
-    package: &LoadedPackage,
-    target: &Target,
-    override_id: Option<&str>,
-) -> Result<BackendKind> {
-    let override_kind = override_id
+/// Choose the target and backend of each selected package, and start the plugins they need.
+///
+/// `target_override` and `backend_override` come from `--target` and `--backend`.
+/// Each falls back to the `[targets]` of the package.
+/// The plugins take `log`, the log settings of this process.
+pub fn connect<'a>(
+    project: &'a Project,
+    selection: &Selection<'_>,
+    target_override: Option<&str>,
+    backend_override: Option<&str>,
+    log: &LogSettings,
+) -> Result<Vec<PluginGroup<'a>>> {
+    let target = target_override
+        .map(Target::new)
+        .transpose()
+        .context("invalid target identifier")?;
+    let backend = backend_override
         .map(BackendKind::new)
         .transpose()
         .context("invalid backend name")?;
-    package
-        .backend_for(target, override_kind.as_ref())
-        .with_context(|| match override_id {
-            Some(id) => format!("backend {id:?} is not a candidate for target {target}"),
-            None => format!("target {target} declares no backend in [targets]"),
-        })
+    let selected = project.select(selection)?;
+    let groups = group_by_target(&selected, target.as_ref(), backend.as_ref()).map_err(advised)?;
+
+    // One plugin process serves every target its backend builds.
+    let mut connected: Vec<PluginGroup<'a>> = Vec::with_capacity(groups.len());
+    for group in groups {
+        let running = connected
+            .iter()
+            .find(|other| other.group.backend == group.backend)
+            .map(|other| other.plugin.clone());
+        let plugin = match running {
+            Some(plugin) => plugin,
+            None => resolve_plugin(&group.backend, log)?,
+        };
+        plugin.require_target(&group.target)?;
+        connected.push(PluginGroup { group, plugin });
+    }
+    Ok(connected)
+}
+
+/// A choice of packages that cannot be built, with the option that would settle it.
+fn advised(error: WorkspaceError) -> anyhow::Error {
+    let advice = match error {
+        WorkspaceError::NoTarget { .. } => "pass --target <name>",
+        WorkspaceError::TargetNotDeclared { .. } | WorkspaceError::NothingForTarget { .. } => {
+            "pass a declared --target"
+        }
+        WorkspaceError::BackendNotCandidate { .. } => "pass a candidate --backend",
+        _ => return error.into(),
+    };
+    anyhow::Error::new(error).context(advice)
 }
 
 /// Resolve a backend for a command that may run outside a project.
 ///
-/// An explicit `--backend` wins; otherwise the enclosing project's default
-/// target supplies it. With neither, there is no plugin to talk to.
+/// An explicit `--backend` wins.
+/// Otherwise the default targets of the enclosing project supply it, when they agree.
 pub fn resolve_backend(flag: Option<&str>, start: &Path) -> Result<BackendKind> {
     if let Some(name) = flag {
         return BackendKind::new(name).with_context(|| format!("invalid backend name {name:?}"));
     }
-    let package = LoadedPackage::discover(start).context(
-        "no --backend given and no ccpm project here; \
-         pass --backend <name> or run inside a project",
-    )?;
-    let target = package.default_target().cloned().context(
-        "no --backend given and the project has no default target; pass --backend <name>",
-    )?;
-    package
-        .backend_for(&target, None)
-        .with_context(|| format!("the project's target {target} declares no backend"))
+    let project = Project::discover(start).map_err(|error| {
+        let advice = match error {
+            WorkspaceError::ManifestNotFound { .. } => {
+                "no --backend given and no ccpm project here; \
+                 pass --backend <name> or run inside a project"
+            }
+            _ => "no --backend given, and the project that would give one cannot be loaded",
+        };
+        anyhow::Error::new(error).context(advice)
+    })?;
+    // The package of the directory, or every member at the root of a virtual workspace.
+    let packages = project
+        .current()
+        .map_or(project.members(), std::slice::from_ref);
+    let mut backends: Vec<BackendKind> = packages.iter().filter_map(default_backend).collect();
+    backends.sort();
+    backends.dedup();
+    match backends.as_slice() {
+        [backend] => Ok(backend.clone()),
+        [] => {
+            bail!("no --backend given and the project has no default target; pass --backend <name>")
+        }
+        _ => bail!(
+            "no --backend given and the members build with several backends; \
+             pass --backend <name>"
+        ),
+    }
+}
+
+/// The backend building a package's default target.
+fn default_backend(package: &LoadedPackage) -> Option<BackendKind> {
+    package.backend_for(package.default_target()?, None)
 }
 
 /// Start the plugin named by `backend`, found beside `ccpm` or in the store.
@@ -157,18 +175,37 @@ pub fn require_toolchain(plugin: &ProcessBackend, target: &Target) -> Result<Too
     })
 }
 
-/// Run the build pipeline against the project's plugin.
+/// Run the build pipeline against the plugins of the selected packages.
 ///
 /// A missing-packages failure is surfaced with the exact install command, so
 /// the structured error the plugin reports stays useful to the user.
-pub fn run_build(env: &ProjectEnv, profile: Profile) -> Result<BuildReport> {
-    let backends = backend_set(&env.plugin);
-    let toolchain = require_toolchain(&env.plugin, &env.target)?;
+pub fn run_build(
+    project: &Project,
+    connected: &[PluginGroup<'_>],
+    profile: Profile,
+) -> Result<BuildReport> {
+    let toolchains: Vec<ToolchainDescription> = connected
+        .iter()
+        .map(|built| require_toolchain(&built.plugin, &built.group.target))
+        .collect::<Result<_>>()?;
+    let backends: Vec<BackendSet> = connected
+        .iter()
+        .map(|built| backend_set(&built.plugin))
+        .collect();
+    let targets: Vec<TargetBuild<'_>> = connected
+        .iter()
+        .zip(&toolchains)
+        .zip(&backends)
+        .map(|((built, toolchain), backends)| TargetBuild {
+            toolchain,
+            backends,
+            packages: &built.group.packages,
+        })
+        .collect();
     match ccpm_build::build(&BuildRequest {
-        package: &env.package,
+        project,
         profile,
-        toolchain: &toolchain,
-        backends: &backends,
+        targets: &targets,
         on_diagnostic: &|diagnostic| eprintln!("{diagnostic}"),
     }) {
         Ok(report) => Ok(report),

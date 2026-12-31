@@ -4,7 +4,7 @@ use clap::Subcommand;
 
 use crate::cli::{
     AddArgs, BuildArgs, InitArgs, LoginArgs, NewArgs, PluginArgs, PublishArgs, RemoveArgs, RunArgs,
-    SearchArgs, ToolchainArgs,
+    SearchArgs, ToolchainArgs, TreeArgs,
 };
 
 /// The ccpm subcommands.
@@ -14,7 +14,7 @@ pub enum Command {
     New(NewArgs),
     /// Add a ccpm.toml to an existing project directory.
     Init(InitArgs),
-    /// Build the application in the current project.
+    /// Build the selected packages of the current project.
     Build(BuildArgs),
     /// Build the application and deploy it to a Switch.
     Run(RunArgs),
@@ -33,7 +33,7 @@ pub enum Command {
     /// Remove the build output directory.
     Clean,
     /// Print the resolved dependency tree.
-    Tree,
+    Tree(TreeArgs),
     /// Manage the devkitPro toolchain.
     Toolchain(ToolchainArgs),
     /// Manage ccpm plugins.

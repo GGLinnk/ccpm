@@ -1,5 +1,7 @@
 //! The arguments of `build`.
 
+use crate::cli::SelectionArgs;
+
 /// Arguments for the `build` subcommand.
 #[derive(clap::Args)]
 pub struct BuildArgs {
@@ -12,4 +14,7 @@ pub struct BuildArgs {
     /// The backend to build with; defaults to the target's first candidate.
     #[arg(long, env = "CCPM_BACKEND")]
     pub backend: Option<String>,
+    /// The packages to build.
+    #[command(flatten)]
+    pub selection: SelectionArgs,
 }

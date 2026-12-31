@@ -6,28 +6,34 @@ use anyhow::{Context, Result};
 use ccpm_logging::LogSettings;
 use ccpm_manifest::{LockedPackage, LockedSource};
 
-use crate::context::{self, ProjectEnv};
+use crate::cli::TreeArgs;
+use crate::context;
 
-/// Print the resolved dependency tree of the current project.
-pub fn run(log: &LogSettings) -> Result<()> {
+/// Print the resolved dependency tree of each selected package.
+pub fn run(args: &TreeArgs, log: &LogSettings) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
-    let env = ProjectEnv::load(&cwd, None, None, log)?;
-    let manifest = env.package.manifest();
+    let project = context::discover_project(&cwd)?;
+    let connected = context::connect(&project, &args.selection.selection(), None, None, log)?;
 
-    let target = context::require_toolchain(&env.plugin, &env.target)?.target;
-    let lockfile = ccpm_resolver::resolve(manifest, env.package.root(), &target, &env.plugin)
-        .context("resolving dependencies")?;
-
-    let package_name = manifest
-        .package
-        .as_ref()
-        .map_or("(workspace)", |package| package.name.as_str());
-    println!("{package_name}");
-
-    let roots = root_dependencies(&lockfile.packages);
-    let last_index = roots.len().saturating_sub(1);
-    for (index, name) in roots.iter().enumerate() {
-        print_subtree(name, &lockfile.packages, "", index == last_index);
+    for built in &connected {
+        let target = context::require_toolchain(&built.plugin, &built.group.target)?.target;
+        let lockfile = ccpm_build::resolve_project(&project, &target, &built.plugin)
+            .context("resolving dependencies")?;
+        for package in &built.group.packages {
+            println!("{}", package.name());
+            // A workspace lists its members, while a lone package is not in its own lockfile.
+            let own = if project.workspace().is_some() {
+                lockfile
+                    .packages
+                    .iter()
+                    .find(|locked| locked.name == package.name())
+                    .map(|locked| locked.dependencies.clone())
+                    .unwrap_or_default()
+            } else {
+                root_dependencies(&lockfile.packages)
+            };
+            print_children(&own, &lockfile.packages, "");
+        }
     }
     Ok(())
 }
@@ -45,6 +51,14 @@ fn root_dependencies(packages: &[LockedPackage]) -> Vec<String> {
         .collect()
 }
 
+/// Print each dependency of `names` and its subtree, under `prefix`.
+fn print_children(names: &[String], packages: &[LockedPackage], prefix: &str) {
+    let last_index = names.len().saturating_sub(1);
+    for (index, name) in names.iter().enumerate() {
+        print_subtree(name, packages, prefix, index == last_index);
+    }
+}
+
 /// Recursively print a dependency and its subtree.
 fn print_subtree(name: &str, packages: &[LockedPackage], prefix: &str, last: bool) {
     let connector = if last { "└── " } else { "├── " };
@@ -59,10 +73,7 @@ fn print_subtree(name: &str, packages: &[LockedPackage], prefix: &str, last: boo
     );
 
     let child_prefix = format!("{prefix}{}", if last { "    " } else { "│   " });
-    let last_child = package.dependencies.len().saturating_sub(1);
-    for (index, child) in package.dependencies.iter().enumerate() {
-        print_subtree(child, packages, &child_prefix, index == last_child);
-    }
+    print_children(&package.dependencies, packages, &child_prefix);
 }
 
 /// A human-readable label for a locked dependency's source.

@@ -1,5 +1,7 @@
 //! The arguments of `run`.
 
+use crate::cli::SelectionArgs;
+
 /// Arguments for the `run` subcommand.
 #[derive(clap::Args)]
 pub struct RunArgs {
@@ -15,4 +17,7 @@ pub struct RunArgs {
     /// The backend to build with; defaults to the target's first candidate.
     #[arg(long, env = "CCPM_BACKEND")]
     pub backend: Option<String>,
+    /// The application to run.
+    #[command(flatten)]
+    pub selection: SelectionArgs,
 }

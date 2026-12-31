@@ -39,7 +39,7 @@ fn main() -> Result<()> {
             commands::login::run(&args, token_source)
         }
         Command::Clean => commands::clean::run(),
-        Command::Tree => commands::tree::run(&log),
+        Command::Tree(args) => commands::tree::run(&args, &log),
         Command::Toolchain(args) => commands::toolchain::run(&args, &log),
         Command::Plugin(args) => commands::plugin::run(&args),
     }

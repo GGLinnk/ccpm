@@ -13,8 +13,10 @@ mod remove_args;
 mod root;
 mod run_args;
 mod search_args;
+mod selection_args;
 mod toolchain_args;
 mod toolchain_command;
+mod tree_args;
 
 pub use add_args::AddArgs;
 pub use build_args::BuildArgs;
@@ -29,5 +31,7 @@ pub use remove_args::RemoveArgs;
 pub use root::Cli;
 pub use run_args::RunArgs;
 pub use search_args::SearchArgs;
+pub use selection_args::SelectionArgs;
 pub use toolchain_args::ToolchainArgs;
 pub use toolchain_command::ToolchainCommand;
+pub use tree_args::TreeArgs;

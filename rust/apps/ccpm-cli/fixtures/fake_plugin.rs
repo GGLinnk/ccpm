@@ -2,7 +2,7 @@
 //!
 //! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain: `ready` builds.
 //! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
-//! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes.
+//! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes or deploys.
 //! A source holding `#warning` compiles with a diagnostic.
 
 use std::collections::BTreeMap;
@@ -102,6 +102,10 @@ fn serve(request: Request) -> Response {
                 .join(format!("{}.nro", request.package_name));
             Reply::Built(make("package", &request.executable, &artifact)?)
         }
+        Request::Deploy { artifact, .. } => {
+            note("deploy", &artifact)?;
+            Reply::Done
+        }
         _ => return Err(RemoteError::failed("unexpected request")),
     };
     Ok(reply)
@@ -110,15 +114,21 @@ fn serve(request: Request) -> Response {
 /// Write `output`, and note in the journal what was made from `input`.
 fn make(operation: &str, input: &Path, output: &Path) -> Result<BuiltFile, RemoteError> {
     fs::write(output, operation).map_err(failed)?;
-    if let Some(journal) = env::var_os("FAKE_PLUGIN_JOURNAL") {
-        let mut journal = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(journal)
-            .map_err(failed)?;
-        writeln!(journal, "{operation} {}", input.display()).map_err(failed)?;
-    }
+    note(operation, input)?;
     Ok(BuiltFile::silent(output))
+}
+
+/// Append to the journal, when one is named, what was done with `input`.
+fn note(operation: &str, input: &Path) -> Result<(), RemoteError> {
+    let Some(journal) = env::var_os("FAKE_PLUGIN_JOURNAL") else {
+        return Ok(());
+    };
+    let mut journal = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(journal)
+        .map_err(failed)?;
+    writeln!(journal, "{operation} {}", input.display()).map_err(failed)
 }
 
 /// A failure of the fake plugin's own work.

@@ -1,4 +1,4 @@
-//! The `ccpm` executable: its log stream and the way it takes a token.
+//! The `ccpm` executable: its log stream, the way it takes a token and its builds.
 
 use std::env;
 use std::fs;
@@ -12,6 +12,8 @@ use std::thread;
 
 use ccpm_plugin_protocol::PROTOCOL_VERSION;
 use tempfile::TempDir;
+
+mod workspace_commands;
 
 /// A token no output may carry.
 const TOKEN: &str = "hunter2-token-value";
@@ -34,6 +36,17 @@ impl Home {
 
     /// Run `ccpm` in this home with `input` on standard input.
     fn run(&self, arguments: &[&str], environment: &[(&str, &str)], input: &str) -> Output {
+        self.run_in("", arguments, environment, input)
+    }
+
+    /// Run `ccpm` in the directory `directory` of this home with `input` on standard input.
+    fn run_in(
+        &self,
+        directory: &str,
+        arguments: &[&str],
+        environment: &[(&str, &str)],
+        input: &str,
+    ) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ccpm"));
         for (name, _) in env::vars_os() {
             let upper = name.to_string_lossy().to_ascii_uppercase();
@@ -43,7 +56,7 @@ impl Home {
         }
         let mut child = command
             .args(arguments)
-            .current_dir(self.0.path())
+            .current_dir(self.0.path().join(directory))
             .env("HOME", self.0.path())
             .env("USERPROFILE", self.0.path())
             .envs(environment.iter().copied())
