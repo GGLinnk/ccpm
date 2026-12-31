@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::ErrorKind;
 use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -150,23 +151,29 @@ pub(crate) fn output_is_stale(
             .any(|input| modified(input).is_none_or(|time| time > output_time))
 }
 
-/// Whether an object is missing or older than its source or a header in its depfile.
+/// Whether an object is missing, or one of the files that built it is newer or gone.
+///
+/// Those files are its source and the headers in its depfile.
 fn is_stale(source: &Path, object: &Path) -> bool {
     let Some(object_time) = modified(object) else {
         return true;
     };
-    if modified(source).is_none_or(|time| time > object_time) {
+    let outdates = |input: &Path| modified(input).is_none_or(|time| time > object_time);
+    if outdates(source) {
         return true;
     }
     let depfile = object.with_extension("d");
-    if let Ok(text) = fs::read_to_string(&depfile) {
-        for prerequisite in depfile_prerequisites(&text) {
-            if modified(Path::new(&prerequisite)).is_some_and(|time| time > object_time) {
-                return true;
-            }
+    match fs::read_to_string(&depfile) {
+        Ok(text) => depfile_prerequisites(&text)
+            .iter()
+            .any(|prerequisite| outdates(Path::new(prerequisite))),
+        // A compiler that lists no header writes no depfile.
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        Err(error) => {
+            tracing::warn!(depfile = %depfile.display(), %error, "unreadable depfile, recompiling");
+            true
         }
     }
-    false
 }
 
 #[cfg(test)]

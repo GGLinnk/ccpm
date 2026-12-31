@@ -517,6 +517,31 @@ fn a_failed_unit_does_not_discard_the_other_units() {
 }
 
 #[test]
+fn a_removed_header_recompiles_the_units_that_included_it() {
+    let project = demo_project();
+    project.write("include/value.h", "");
+    make_outdated(&project.path("include/value.h"));
+    project.build().unwrap();
+    let object = linked_objects(&project)[0].clone();
+    // The depfile a compiler leaves for a unit that included the header.
+    let escaped = |path: &Path| path.display().to_string().replace(' ', "\\ ");
+    fs::write(
+        Path::new(&object).with_extension("d"),
+        format!(
+            "{}: {}\n",
+            escaped(Path::new(&object)),
+            escaped(&project.path("include/value.h"))
+        ),
+    )
+    .unwrap();
+    assert_eq!(project.build().unwrap().compiled, 0);
+
+    fs::remove_file(project.path("include/value.h")).unwrap();
+
+    assert_eq!(project.build().unwrap().compiled, 1);
+}
+
+#[test]
 fn a_c_application_with_a_cxx_library_links_with_the_cxx_driver() {
     let project = demo_project();
     fs::remove_file(project.path("source/main.cpp")).unwrap();
