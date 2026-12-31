@@ -19,7 +19,9 @@ runs:
   using: composite
   steps:
     - name: Install the Rust toolchain
-      uses: dtolnay/rust-toolchain@stable
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      with:
+        toolchain: stable
 
     - name: Build and install ccpm
       shell: bash
@@ -30,4 +32,6 @@ runs:
     - name: Install the devkitPro toolchain
       if: inputs.install-toolchain == 'true'
       shell: bash
-      run: ccpm toolchain install --target "${{ inputs.target }}"
+      env:
+        TARGET: ${{ inputs.target }}
+      run: ccpm toolchain install --target "$TARGET"
