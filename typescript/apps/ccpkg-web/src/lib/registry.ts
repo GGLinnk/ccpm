@@ -1,9 +1,17 @@
 import { CCPKG_SERVER, CCPKG_URL } from '$app/env/private';
 
-/** Address the server queries the registry backend at. Server-side only. */
-export const registryUrl = (): string =>
-	(CCPKG_SERVER ?? 'http://localhost:8080').replace(/\/+$/, '');
+const withoutTrailingSlashes = (address: string): string => address.replace(/\/+$/, '');
 
-/** Canonical public URL of the registry, shown in the UI. Server-side only. */
+/**
+ * Address the server queries the registry backend at.
+ * Server-side only.
+ */
+export const registryUrl = (): string =>
+	withoutTrailingSlashes(CCPKG_SERVER ?? 'http://localhost:8080');
+
+/**
+ * Canonical public URL of the registry, shown in the UI.
+ * Server-side only.
+ */
 export const canonicalUrl = (): string =>
-	(CCPKG_URL ?? 'https://pkg.ccpm-rs.com').replace(/\/+$/, '');
+	withoutTrailingSlashes(CCPKG_URL ?? 'https://pkg.ccpm-rs.com');
