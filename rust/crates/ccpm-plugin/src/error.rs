@@ -75,6 +75,10 @@ pub enum Error {
         source: ccpm_backend::Error,
     },
 
+    /// A panic left an exchange unfinished, so what the plugin sends next is unknown.
+    #[error("an earlier request was cut short, so the plugin connection is unusable")]
+    ConnectionAbandoned,
+
     /// A plugin's opening handshake was invalid or incomplete.
     #[error("plugin handshake failed: {reason}")]
     Handshake {

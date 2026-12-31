@@ -121,11 +121,14 @@ impl ProcessBackend {
 
     /// Send one request over the shared connection.
     fn call(&self, request: Request) -> ccpm_backend::Result<Reply> {
-        self.inner
-            .connection
-            .lock()
-            .expect("the plugin connection mutex is not poisoned")
-            .call(&request)
+        let mut connection =
+            self.inner
+                .connection
+                .lock()
+                .map_err(|_| ccpm_backend::Error::Io {
+                    source: Box::new(Error::ConnectionAbandoned),
+                })?;
+        connection.call(&request)
     }
 }
 
@@ -422,6 +425,23 @@ mod tests {
                 if message == "the toolchain database is corrupt",
         ));
         assert!(backend.installed("switch-glm").unwrap());
+    }
+
+    #[test]
+    fn a_connection_abandoned_by_a_panic_is_refused_with_its_cause() {
+        let backend = connect_fake(|_| Ok(Reply::Installed(true)));
+        let failing = backend.clone();
+        let panicked = thread::spawn(move || {
+            let _guard = failing.inner.connection.lock().unwrap();
+            panic!("a request failing in the middle of an exchange");
+        })
+        .join();
+        assert!(panicked.is_err());
+
+        let error = backend.installed("switch-glm").unwrap_err();
+
+        let shown = ccpm_core::error_chain(&error);
+        assert!(shown.contains("the plugin connection is unusable"), "{shown}");
     }
 
     #[test]
