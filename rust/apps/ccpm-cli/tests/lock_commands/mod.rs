@@ -1,10 +1,9 @@
 //! What the commands of `ccpm` do to `ccpm.lock`.
 
 use std::fs;
-use std::path::PathBuf;
-use std::process::Output;
 
-use crate::{Home, printed};
+use crate::Home;
+use crate::package_source::{failed, succeeded};
 
 /// The source offering the version first locked.
 const FIRST: &str = "glm=1.0.0-1,curl=1.0.0-1,zlib=1.0.0-1";
@@ -36,41 +35,6 @@ impl Home {
         home
     }
 
-    /// The file the fake plugin records its installed packages in.
-    fn prefix(&self) -> PathBuf {
-        self.0.path().join("installed")
-    }
-
-    /// Make the installed packages be these, listed as `name=version,name=version`.
-    fn hold(&self, packages: &str) {
-        fs::write(self.prefix(), packages.replace(',', "\n")).unwrap();
-    }
-
-    /// The installed packages as `name=version`, in order of name.
-    fn held(&self) -> Vec<String> {
-        let text = fs::read_to_string(self.prefix()).unwrap_or_default();
-        let mut held: Vec<String> = text.lines().map(str::to_owned).collect();
-        held.sort();
-        held
-    }
-
-    /// Run a command with a working fake plugin, whose source offers `packages`.
-    fn offering(&self, packages: &str, arguments: &[&str], environment: &[(&str, &str)]) -> Output {
-        let prefix = self.prefix();
-        let mut all = vec![
-            ("FAKE_PLUGIN_TOOLCHAIN", "ready"),
-            ("FAKE_PLUGIN_PACKAGES", packages),
-            ("FAKE_PLUGIN_PREFIX", prefix.to_str().unwrap()),
-        ];
-        all.extend_from_slice(environment);
-        self.run(arguments, &all, "")
-    }
-
-    /// The text of `ccpm.lock`, empty when there is none.
-    fn lock_text(&self) -> String {
-        fs::read_to_string(self.0.path().join("ccpm.lock")).unwrap_or_default()
-    }
-
     /// Each locked package as its name and version.
     fn locked(&self) -> Vec<(String, String)> {
         let lock: toml::Table = self.lock_text().parse().unwrap();
@@ -84,20 +48,6 @@ impl Home {
             })
             .collect()
     }
-}
-
-/// What a command printed, having succeeded.
-fn succeeded(output: &Output) -> String {
-    let printed = printed(output);
-    assert!(output.status.success(), "{printed}");
-    printed
-}
-
-/// What a command printed, having failed.
-fn failed(output: &Output) -> String {
-    let printed = printed(output);
-    assert!(!output.status.success(), "{printed}");
-    printed
 }
 
 fn entry(name: &str, version: &str) -> (String, String) {
