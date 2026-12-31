@@ -26,6 +26,11 @@ impl CcpkgRegistry {
         })
     }
 
+    /// The root URL of the service, without a trailing slash.
+    pub fn root(&self) -> &str {
+        &self.root
+    }
+
     /// The URL of a package's index file.
     pub fn index_url(&self, name: &str) -> String {
         format!("{}/index/{}", self.root, index_path(name))

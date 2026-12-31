@@ -1,48 +1,52 @@
 //! The `login` subcommand.
 
-use std::fs;
-use std::io::{self, BufRead, IsTerminal, Read, Write};
-use std::path::Path;
+use std::io::{self, BufRead, IsTerminal, Read};
 
 use anyhow::{Context, Result, bail};
 use clap::parser::ValueSource;
 
 use crate::cli::LoginArgs;
-use crate::commands::publish::token_path;
 use crate::constants::{LINE_ENDING_BYTES, MAX_TOKEN_BYTES};
+use crate::registry::{self, Credentials};
 
-/// Store a ccpkg API token for later publishes.
+/// Store the API token of one ccpkg registry for later publishes.
 ///
-/// `source` says where the value of `args` came from.
+/// `source` says where the token of `args` came from.
 /// A token on the command line stays in the shell history, so it is refused.
 pub fn run(args: &LoginArgs, source: Option<ValueSource>) -> Result<()> {
-    let (token, origin) = match source {
-        Some(ValueSource::CommandLine) => bail!(
+    if source == Some(ValueSource::CommandLine) {
+        bail!(
             "a token written on the command line stays in the shell history, so none is stored; \
              type it at the prompt of `ccpm login`, pipe it on standard input, or set CCPM_TOKEN",
-        ),
+        );
+    }
+    let cwd = std::env::current_dir().context("determining the current directory")?;
+    let home = home::home_dir().context("could not determine the home directory")?;
+    let registry = registry::login_registry(args.registry.as_deref(), &cwd, &home)?;
+    let address = registry.root();
+    let (token, origin) = match source {
         Some(ValueSource::EnvVariable) => {
             let token = args.token.first().cloned().unwrap_or_default();
             (token, " from CCPM_TOKEN")
         }
-        _ => (read_token()?, ""),
+        _ => (read_token(address)?, ""),
     };
     let token = checked(&token)?;
 
-    let path = token_path()?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-    }
-    store(&path, token).with_context(|| format!("writing {}", path.display()))?;
-    println!("Stored the ccpkg API token{origin}");
+    let path = Credentials::path(&home);
+    let mut credentials = Credentials::load(&path)?;
+    credentials.set(&registry, token);
+    credentials.save(&path)?;
+    println!("Stored the API token of {address}{origin}");
     Ok(())
 }
 
 /// Read a token typed without echo at a terminal, or else the first line of standard input.
-fn read_token() -> Result<String> {
+fn read_token(address: &str) -> Result<String> {
     let input = io::stdin();
     if input.is_terminal() {
-        return rpassword::prompt_password("ccpkg API token: ").context("reading the token");
+        return rpassword::prompt_password(format!("API token of {address}: "))
+            .context("reading the token");
     }
     let longest = MAX_TOKEN_BYTES + LINE_ENDING_BYTES;
     let mut line = String::new();
@@ -70,19 +74,4 @@ fn checked(token: &str) -> Result<&str> {
         bail!("the token holds a character outside visible ASCII");
     }
     Ok(token)
-}
-
-/// Write the token to a file which, on Unix, only its owner can read.
-fn store(path: &Path, token: &str) -> io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, crate::constants::OWNER_ONLY_MODE);
-    let mut file = options.open(path)?;
-    // A file that already exists keeps its mode unless it is set again.
-    #[cfg(unix)]
-    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
-        crate::constants::OWNER_ONLY_MODE,
-    ))?;
-    file.write_all(token.as_bytes())
 }

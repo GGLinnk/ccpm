@@ -2,9 +2,9 @@
 
 mod cli;
 mod commands;
-mod config;
 mod constants;
 mod context;
+mod registry;
 
 use anyhow::{Context, Result};
 use ccpm_logging::LogSettings;

@@ -30,19 +30,46 @@ impl Home {
         Home(TempDir::new().unwrap())
     }
 
-    fn token_file(&self) -> PathBuf {
-        self.0.path().join(".ccpm").join("ccpkg-token")
+    fn credentials_file(&self) -> PathBuf {
+        self.0.path().join(".ccpm").join("credentials.toml")
+    }
+
+    /// The token stored for `registry`.
+    fn token_of(&self, registry: &str) -> Option<String> {
+        let text = fs::read_to_string(self.credentials_file()).ok()?;
+        let credentials: toml::Table = text.parse().unwrap();
+        let token = credentials.get("registries")?.get(registry)?.get("token")?;
+        Some(token.as_str().unwrap().to_owned())
+    }
+
+    /// Write a configuration naming `registry` in `directory`.
+    fn configure(directory: &Path, registry: &str) {
+        let config = directory.join(".ccpm");
+        fs::create_dir_all(&config).unwrap();
+        fs::write(
+            config.join("config.toml"),
+            format!("[registry]\ndefault = \"{registry}\"\n"),
+        )
+        .unwrap();
+    }
+
+    /// A directory of the home holding a project whose configuration names `registry`.
+    fn project_naming(&self, registry: &str) -> PathBuf {
+        let project = self.0.path().join("project");
+        Self::configure(&project, registry);
+        fs::write(project.join("ccpm.toml"), DEMO_MANIFEST).unwrap();
+        project
     }
 
     /// Run `ccpm` in this home with `input` on standard input.
     fn run(&self, arguments: &[&str], environment: &[(&str, &str)], input: &str) -> Output {
-        self.run_in("", arguments, environment, input)
+        self.run_in(self.0.path(), arguments, environment, input)
     }
 
-    /// Run `ccpm` in the directory `directory` of this home with `input` on standard input.
+    /// Run `ccpm` in `directory`, with this home.
     fn run_in(
         &self,
-        directory: &str,
+        directory: &Path,
         arguments: &[&str],
         environment: &[(&str, &str)],
         input: &str,
@@ -56,7 +83,7 @@ impl Home {
         }
         let mut child = command
             .args(arguments)
-            .current_dir(self.0.path().join(directory))
+            .current_dir(directory)
             .env("HOME", self.0.path())
             .env("USERPROFILE", self.0.path())
             .envs(environment.iter().copied())
@@ -75,7 +102,7 @@ impl Home {
         self.publish_to("https://127.0.0.1:1", DEMO_MANIFEST, arguments, environment)
     }
 
-    /// Publish the project `manifest` describes to `registry`, with a stored token.
+    /// Publish the project `manifest` describes to `registry`, after a login to it.
     fn publish_to(
         &self,
         registry: &str,
@@ -84,8 +111,8 @@ impl Home {
         environment: &[(&str, &str)],
     ) -> Output {
         fs::write(self.0.path().join("ccpm.toml"), manifest).unwrap();
-        fs::create_dir_all(self.token_file().parent().unwrap()).unwrap();
-        fs::write(self.token_file(), TOKEN).unwrap();
+        let login = self.run(&["login", "--registry", registry], &[], TOKEN);
+        assert!(login.status.success(), "{login:?}");
         let mut all = arguments.to_vec();
         all.extend(["publish", "--registry", registry]);
         self.run(&all, environment, "")
@@ -112,6 +139,25 @@ impl Home {
         fs::copy(built, directory.join(installed)).unwrap();
     }
 }
+
+/// A registry address, and whether anything connected to it.
+fn watched_registry() -> (String, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let registry = format!("https://{}", listener.local_addr().unwrap());
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&reached);
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            // Recorded before the connection closes, so before the client can end.
+            seen.store(true, Ordering::SeqCst);
+            drop(connection);
+        }
+    });
+    (registry, reached)
+}
+
+/// The registry addressed when nothing names one.
+const BUILT_IN_REGISTRY: &str = "https://pkg.ccpm-rs.com";
 
 /// Everything a run printed.
 fn printed(output: &Output) -> String {
@@ -168,17 +214,7 @@ fn publish_sends_nothing_under_a_name_the_registry_cannot_serve() {
         (unserved_package, "the package name holds 'è'"),
         (unserved_dependency, "the dependency name holds ' '"),
     ] {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let registry = format!("https://{}", listener.local_addr().unwrap());
-        let reached = Arc::new(AtomicBool::new(false));
-        let seen = Arc::clone(&reached);
-        thread::spawn(move || {
-            for connection in listener.incoming() {
-                // Recorded before the connection closes, so before the client can end.
-                seen.store(true, Ordering::SeqCst);
-                drop(connection);
-            }
-        });
+        let (registry, reached) = watched_registry();
 
         let output = Home::new().publish_to(&registry, &manifest, &[], &[]);
 
@@ -195,7 +231,7 @@ fn login_reads_the_token_from_standard_input() {
     let output = home.run(&["login"], &[], &format!("{TOKEN}\n"));
 
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(home.token_file()).unwrap(), TOKEN);
+    assert_eq!(home.token_of(BUILT_IN_REGISTRY).as_deref(), Some(TOKEN));
     assert!(!printed(&output).contains(TOKEN), "{output:?}");
 }
 
@@ -205,7 +241,7 @@ fn login_takes_the_token_from_its_variable() {
     let output = home.run(&["login"], &[("CCPM_TOKEN", TOKEN)], "");
 
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(home.token_file()).unwrap(), TOKEN);
+    assert_eq!(home.token_of(BUILT_IN_REGISTRY).as_deref(), Some(TOKEN));
     assert!(!printed(&output).contains(TOKEN), "{output:?}");
 }
 
@@ -231,7 +267,7 @@ fn login_refuses_a_token_on_the_command_line_without_repeating_it() {
             printed.contains("standard input"),
             "{arguments:?}: {printed}"
         );
-        assert!(!home.token_file().exists(), "{arguments:?}");
+        assert!(!home.credentials_file().exists(), "{arguments:?}");
     }
 }
 
@@ -243,7 +279,7 @@ fn login_refuses_what_cannot_be_a_token() {
         let output = home.run(&["login"], &[], input);
 
         assert!(!output.status.success(), "{input:?}: {output:?}");
-        assert!(!home.token_file().exists(), "{input:?}");
+        assert!(!home.credentials_file().exists(), "{input:?}");
     }
 }
 
@@ -408,16 +444,106 @@ fn login_stores_a_token_only_its_owner_reads() {
     use std::os::unix::fs::PermissionsExt;
 
     let home = Home::new();
-    fs::create_dir_all(home.token_file().parent().unwrap()).unwrap();
-    fs::write(home.token_file(), "older-token").unwrap();
-    fs::set_permissions(home.token_file(), fs::Permissions::from_mode(0o644)).unwrap();
+    fs::create_dir_all(home.credentials_file().parent().unwrap()).unwrap();
+    fs::write(home.credentials_file(), "").unwrap();
+    fs::set_permissions(home.credentials_file(), fs::Permissions::from_mode(0o644)).unwrap();
 
     let output = home.run(&["login"], &[], TOKEN);
 
     assert!(output.status.success(), "{output:?}");
-    let mode = fs::metadata(home.token_file())
+    let mode = fs::metadata(home.credentials_file())
         .unwrap()
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn a_project_file_cannot_send_the_token_to_its_own_registry() {
+    let (registry, reached) = watched_registry();
+    let home = Home::new();
+    assert!(home.run(&["login"], &[], TOKEN).status.success());
+    let project = home.project_naming(&registry);
+
+    let output = home.run_in(&project, &["publish"], &[], "");
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(!reached.load(Ordering::SeqCst), "{printed}");
+    let advice = format!("ccpm login --registry {registry}");
+    assert!(printed.contains(&advice), "{printed}");
+}
+
+#[test]
+fn a_token_is_sent_to_the_registry_it_was_given_for() {
+    let (registry, reached) = watched_registry();
+    let home = Home::new();
+    let login = home.run(&["login", "--registry", &registry], &[], TOKEN);
+    assert!(login.status.success(), "{login:?}");
+    let project = home.project_naming(&registry);
+
+    let output = home.run_in(&project, &["publish"], &[], "");
+
+    let printed = printed(&output);
+    assert!(reached.load(Ordering::SeqCst), "{printed}");
+    assert!(
+        printed.contains(&format!("Publishing demo 0.1.0 to {registry}")),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_token_stored_without_its_registry_is_not_sent() {
+    let (registry, reached) = watched_registry();
+    let home = Home::new();
+    fs::write(home.0.path().join("ccpm.toml"), DEMO_MANIFEST).unwrap();
+    fs::create_dir_all(home.0.path().join(".ccpm")).unwrap();
+    fs::write(home.0.path().join(".ccpm").join("ccpkg-token"), TOKEN).unwrap();
+
+    let output = home.run(&["publish", "--registry", &registry], &[], "");
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(!reached.load(Ordering::SeqCst), "{printed}");
+    assert!(printed.contains("run `ccpm login --registry"), "{printed}");
+}
+
+#[test]
+fn login_takes_no_registry_from_a_project_file_and_says_so() {
+    let home = Home::new();
+    let project = home.project_naming("https://project.invalid");
+
+    let output = home.run_in(&project, &["login"], &[], TOKEN);
+
+    let printed = printed(&output);
+    assert!(output.status.success(), "{printed}");
+    assert_eq!(home.token_of(BUILT_IN_REGISTRY).as_deref(), Some(TOKEN));
+    assert_eq!(home.token_of("https://project.invalid"), None);
+    assert!(
+        printed.contains("names the registry https://project.invalid"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn login_takes_the_registry_of_the_user_and_keeps_the_others() {
+    let home = Home::new();
+    Home::configure(home.0.path(), "https://mine.invalid/");
+    assert!(home.run(&["login"], &[], "first").status.success());
+
+    let second = home.run(
+        &["login"],
+        &[("CCPM_REGISTRY", "https://other.invalid")],
+        "second",
+    );
+
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(
+        home.token_of("https://mine.invalid").as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        home.token_of("https://other.invalid").as_deref(),
+        Some("second")
+    );
 }

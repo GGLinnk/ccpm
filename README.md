@@ -78,7 +78,7 @@ ccpm run --release --host 192.168.1.42
 | `ccpm search <query>` | Search the packages of the plugin's repositories. |
 | `ccpm update` | Re-resolve dependencies and rewrite the lockfile. |
 | `ccpm publish` | Publish the current package to a ccpkg registry. |
-| `ccpm login` | Store a registry API token, typed at a prompt. |
+| `ccpm login` | Store the API token of one registry, typed at a prompt. |
 | `ccpm clean` | Remove the build output. |
 | `ccpm tree` | Print the resolved dependency tree. |
 | `ccpm toolchain` | Install or check a devkitPro toolchain. |
@@ -127,11 +127,14 @@ The server speaks plain HTTP, while ccpm only accepts an HTTPS registry.
 Put it behind a reverse proxy that terminates TLS, then publish to that address:
 
 ```sh
-ccpm login
+ccpm login --registry https://ccpkg.example.org
 ccpm publish --registry https://ccpkg.example.org
 ```
 
-`ccpm login` asks for the token without showing it.
+`ccpm login` asks for the token without showing it, and records it for one registry.
+`ccpm publish` sends a token to the registry it was given for, and to no other.
+Without `--registry` or `CCPM_REGISTRY`, `publish` takes the registry of the project's `.ccpm/config.toml`,
+then the one of the file in the home directory; `login` never takes the one of a project.
 A script pipes the token on standard input, or sets `CCPM_TOKEN`.
 A token written on the command line is refused, since the shell history would keep it.
 

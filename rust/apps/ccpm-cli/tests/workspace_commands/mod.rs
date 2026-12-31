@@ -50,7 +50,7 @@ impl Home {
     fn command(&self, directory: &str, arguments: &[&str]) -> Output {
         let journal = self.0.path().join("journal");
         self.run_in(
-            directory,
+            &self.0.path().join(directory),
             arguments,
             &[
                 ("FAKE_PLUGIN_TOOLCHAIN", "ready"),

@@ -34,12 +34,12 @@ home.workspace = true
 rpassword = "7.5.4"
 serde = { workspace = true, features = ["derive"] }
 tar.workspace = true
+tempfile.workspace = true
 toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 ccpm-plugin-protocol.workspace = true
-tempfile.workspace = true
 
 # The plugin the tests of `ccpm` install in a temporary store.
 [[example]]

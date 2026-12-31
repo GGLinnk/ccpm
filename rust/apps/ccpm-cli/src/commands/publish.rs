@@ -2,19 +2,19 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use base64::Engine;
 use ccpm_ccpkg::{
-    CcpkgClient, CcpkgRegistry, IndexDependency, PackageNameError, PublishRequest,
-    check_package_name,
+    CcpkgClient, IndexDependency, PackageNameError, PublishRequest, check_package_name,
 };
 use ccpm_http::TimeLimits;
 use ccpm_manifest::{Dependency, Manifest};
 use ccpm_workspace::LoadedPackage;
 
 use crate::cli::PublishArgs;
+use crate::registry::{self, Credentials};
 
 /// Publish the current package to a ccpkg registry.
 pub fn run(args: &PublishArgs) -> Result<()> {
@@ -28,6 +28,19 @@ pub fn run(args: &PublishArgs) -> Result<()> {
         .context("the manifest declares no [package] section to publish")?;
     check_names(&metadata.name, manifest).context("no registry can serve this package")?;
 
+    let home = home::home_dir().context("could not determine the home directory")?;
+    let registry = registry::publish_registry(args.registry.as_deref(), &cwd, &home)?;
+    let address = registry.root().to_owned();
+    let credentials_path = Credentials::path(&home);
+    let credentials = Credentials::load(&credentials_path)?;
+    let token = credentials.token(&registry).with_context(|| {
+        format!(
+            "no API token was given for {address}; run `ccpm login --registry {address}` \
+             (looked in {})",
+            credentials_path.display(),
+        )
+    })?;
+
     let archive = package_archive(package.root()).context("packaging the project")?;
     let request = PublishRequest {
         name: metadata.name.clone(),
@@ -37,17 +50,11 @@ pub fn run(args: &PublishArgs) -> Result<()> {
         archive_base64: base64::engine::general_purpose::STANDARD.encode(&archive),
     };
 
-    let token = read_token()?;
-    let registry_url = match &args.registry {
-        Some(url) => url.clone(),
-        None => crate::config::Config::load(&cwd)?
-            .default_registry()
-            .to_owned(),
-    };
-    let registry = CcpkgRegistry::new(&registry_url).context("the registry URL is invalid")?;
+    // The recipient of the token is said before it is sent.
+    eprintln!("Publishing {} {} to {address}", request.name, request.vers);
     let limits = TimeLimits::from_secs(args.connect_timeout, args.idle_timeout);
     CcpkgClient::new(registry, limits)
-        .publish(&token, &request)
+        .publish(token, &request)
         .context("publishing to the registry")?;
 
     println!("Published {} {}", request.name, request.vers);
@@ -61,24 +68,6 @@ fn check_names(name: &str, manifest: &Manifest) -> core::result::Result<(), Pack
         .dependencies
         .keys()
         .try_for_each(|name| check_package_name("dependency name", name))
-}
-
-/// The path the ccpkg API token is stored at.
-pub(crate) fn token_path() -> Result<PathBuf> {
-    let home = home::home_dir().context("could not determine the home directory")?;
-    Ok(home.join(".ccpm").join("ccpkg-token"))
-}
-
-/// Read the stored ccpkg API token.
-fn read_token() -> Result<String> {
-    let path = token_path()?;
-    let token = fs::read_to_string(&path).with_context(|| {
-        format!(
-            "no ccpkg API token found; run `ccpm login` first (looked at {})",
-            path.display(),
-        )
-    })?;
-    Ok(token.trim().to_owned())
 }
 
 /// Build a gzip-compressed tar of the project, excluding the build output.

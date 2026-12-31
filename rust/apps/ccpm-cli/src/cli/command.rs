@@ -28,7 +28,7 @@ pub enum Command {
     Update,
     /// Publish the current package to a ccpkg registry.
     Publish(PublishArgs),
-    /// Store a ccpkg registry API token, read from standard input or `CCPM_TOKEN`.
+    /// Store the API token of a ccpkg registry, read from standard input or `CCPM_TOKEN`.
     Login(LoginArgs),
     /// Remove the build output directory.
     Clean,
