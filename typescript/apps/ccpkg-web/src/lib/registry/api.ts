@@ -25,12 +25,15 @@ const HEALTH_TIMEOUT_MS = 3000;
 
 /** Whether the registry backend answers its health check. Server-side only. */
 export const isRegistryOnline = async (): Promise<boolean> => {
+	const path = '/health';
 	try {
-		const res = await fetch(`${registryUrl()}/health`, {
+		const response = await fetch(`${registryUrl()}${path}`, {
 			signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)
 		});
-		return res.ok;
-	} catch {
+		if (!response.ok) console.error(new RegistryStatusError(path, response.status));
+		return response.ok;
+	} catch (cause) {
+		console.error(new RegistryUnreachableError(path, cause));
 		return false;
 	}
 };
