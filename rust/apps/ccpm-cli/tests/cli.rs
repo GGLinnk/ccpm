@@ -311,6 +311,31 @@ fn tree_reports_why_a_plugin_could_not_describe_its_toolchain() {
 }
 
 #[test]
+fn building_a_target_the_plugin_does_not_provide_fails_with_its_own_error() {
+    let home = Home::new();
+    home.install_fake_plugin();
+    fs::write(
+        home.0.path().join("ccpm.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nlanguage = \"c\"\nkind = \"app\"\n\
+         [targets]\nswitch = { backends = [\"fake\"], default = true }\n3ds = [\"fake\"]\n",
+    )
+    .unwrap();
+
+    let output = home.run(
+        &["build", "--target", "3ds"],
+        &[("FAKE_PLUGIN_TOOLCHAIN", "missing")],
+        "",
+    );
+
+    let printed = printed(&output);
+    assert!(!output.status.success(), "{printed}");
+    assert!(
+        printed.contains("the fake backend does not provide the 3ds target; it provides switch"),
+        "{printed}"
+    );
+}
+
+#[test]
 fn the_log_settings_of_ccpm_reach_the_plugin() {
     let home = Home::new();
     home.install_fake_plugin();

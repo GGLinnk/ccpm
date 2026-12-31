@@ -9,7 +9,7 @@ use crate::context::{self, ProjectEnv};
 pub fn run(log: &LogSettings) -> Result<()> {
     let cwd = std::env::current_dir().context("determining the current directory")?;
     let env = ProjectEnv::load(&cwd, None, None, log)?;
-    let target = context::require_toolchain(&env.plugin)?.target;
+    let target = context::require_toolchain(&env.plugin, &env.target)?.target;
 
     let lockfile = ccpm_resolver::resolve(
         env.package.manifest(),

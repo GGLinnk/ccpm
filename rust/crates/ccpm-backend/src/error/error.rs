@@ -1,6 +1,6 @@
 //! Error type shared by every backend capability.
 
-use ccpm_core::BackendKind;
+use ccpm_core::{BackendKind, Target};
 
 /// An error produced by a backend capability operation.
 #[derive(Debug, thiserror::Error)]
@@ -13,6 +13,33 @@ pub enum Error {
         backend: BackendKind,
         /// The capability operation that was requested.
         capability: &'static str,
+    },
+
+    /// The backend does not build for the requested target.
+    #[error(
+        "the {backend} backend does not provide the {target} target; it provides {}",
+        named(provided)
+    )]
+    TargetUnsupported {
+        /// The backend asked for the target.
+        backend: BackendKind,
+        /// The requested target.
+        target: Target,
+        /// The targets the backend declares.
+        provided: Vec<Target>,
+    },
+
+    /// The backend described the toolchain of another target than the requested one.
+    #[error(
+        "the {backend} backend described a toolchain for {described} when asked for {requested}"
+    )]
+    ToolchainTargetMismatch {
+        /// The backend that answered.
+        backend: BackendKind,
+        /// The target asked for.
+        requested: Target,
+        /// The target of the description.
+        described: Target,
     },
 
     /// The backend has no toolchain installed.
@@ -54,6 +81,18 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync + 'static>,
     },
+}
+
+/// The targets as a sentence names them.
+fn named(targets: &[Target]) -> String {
+    if targets.is_empty() {
+        return "no target".to_owned();
+    }
+    targets
+        .iter()
+        .map(Target::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Render a process exit code as a trailing clause for an error message.

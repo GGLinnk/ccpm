@@ -18,17 +18,36 @@ pub fn run(args: &ToolchainArgs, log: &LogSettings) -> Result<()> {
     }
 }
 
-/// Report whether the backend plugin has a toolchain installed.
+/// Report whether the backend plugin has a toolchain installed, for each target it declares.
+///
+/// Every target is queried, and the command fails when the plugin could not describe one.
 fn status(backend: &BackendKind, log: &LogSettings) -> Result<()> {
-    match context::resolve_plugin(backend, log)?.require_toolchain() {
-        Ok(_) => println!("the {backend} toolchain is installed"),
-        Err(BackendError::ToolchainNotInstalled) => {
-            println!("the {backend} toolchain is not installed");
-            println!("run `ccpm toolchain install`");
-        }
-        Err(error) => return Err(error).context("querying the toolchain status"),
+    let plugin = context::resolve_plugin(backend, log)?;
+    if plugin.targets().is_empty() {
+        println!("the {backend} plugin builds for no target");
+        return Ok(());
     }
-    Ok(())
+    // The command reports the first failure and logs the others.
+    let mut failure = None;
+    for target in plugin.targets() {
+        match plugin.require_toolchain(target) {
+            Ok(_) => println!("the {backend} toolchain is installed for {target}"),
+            Err(BackendError::ToolchainNotInstalled) => {
+                println!("the {backend} toolchain is not installed for {target}");
+                println!("run `ccpm toolchain install --target {target}`");
+            }
+            Err(error) => {
+                let unknown = anyhow::Error::new(error)
+                    .context(format!("querying the toolchain status for {target}"));
+                if failure.is_none() {
+                    failure = Some(unknown);
+                } else {
+                    tracing::error!(error = %format!("{unknown:#}"), "toolchain status unknown");
+                }
+            }
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 /// Install a console's toolchain group through the backend plugin.

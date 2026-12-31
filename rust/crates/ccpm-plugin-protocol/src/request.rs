@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ccpm_backend::{CompileUnit, LinkSpec, PackageRequest};
+use ccpm_core::Target;
 use serde::{Deserialize, Serialize};
 
 use crate::capability::Capability;
@@ -14,8 +15,11 @@ use crate::capability::Capability;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum Request {
-    /// Request the plugin's toolchain description (the `Toolchain` surface).
-    ToolchainInfo,
+    /// Request the description of the toolchain building for a target (the `Toolchain` surface).
+    ToolchainInfo {
+        /// The target to build for, one the plugin declares.
+        target: Target,
+    },
     /// Refresh the package indexes (`PackageBackend::refresh_indexes`).
     RefreshIndexes,
     /// Search the indexes (`PackageBackend::search`).
@@ -86,10 +90,10 @@ pub enum Request {
 impl Request {
     /// The capability a plugin declares in order to be sent this request.
     ///
-    /// The toolchain query belongs to none.
+    /// The toolchain query belongs to none: the targets a plugin declares decide it.
     pub fn capability(&self) -> Option<Capability> {
         match self {
-            Request::ToolchainInfo => None,
+            Request::ToolchainInfo { .. } => None,
             Request::RefreshIndexes
             | Request::Search { .. }
             | Request::ResolvedMeta { .. }

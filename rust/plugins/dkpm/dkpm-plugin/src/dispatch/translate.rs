@@ -7,6 +7,7 @@ use ccpm_plugin_protocol::{RemoteError, Reply, Request, Response};
 use ccpm_toolchain::ToolchainDescription;
 
 use crate::dispatch::{Capabilities, ToolchainCapabilities};
+use crate::targets::provided_targets;
 
 /// Answer one request by calling the matching capability.
 pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Response {
@@ -30,7 +31,14 @@ pub(crate) fn dispatch(request: &Request, capabilities: &Capabilities<'_>) -> Re
         Request::EnsureInstalled { packages } => {
             done(capabilities.package.ensure_installed(packages))
         }
-        Request::ToolchainInfo => {
+        Request::ToolchainInfo { target } => {
+            let provided = provided_targets();
+            if !provided.contains(target) {
+                return Err(RemoteError::TargetUnsupported {
+                    target: target.clone(),
+                    provided,
+                });
+            }
             let toolchain = require_toolchain(capabilities)?;
             Ok(Reply::Toolchain(ToolchainDescription::capture(
                 toolchain.toolchain,
@@ -244,9 +252,29 @@ mod tests {
         }
     }
 
+    /// The toolchain query for a target.
+    fn toolchain_of(target: &str) -> Request {
+        Request::ToolchainInfo {
+            target: Target::new(target).unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_toolchain_is_not_described_for_a_target_the_plugin_does_not_provide() {
+        let response = dispatch(&toolchain_of("3ds"), &capabilities());
+
+        assert!(
+            matches!(
+                &response,
+                Err(RemoteError::TargetUnsupported { target, .. }) if target.as_str() == "3ds"
+            ),
+            "{response:?}"
+        );
+    }
+
     #[test]
     fn toolchain_info_returns_the_captured_toolchain() {
-        let reply = dispatch(&Request::ToolchainInfo, &capabilities()).unwrap();
+        let reply = dispatch(&toolchain_of("switch"), &capabilities()).unwrap();
         match reply {
             Reply::Toolchain(description) => {
                 assert_eq!(description.target, Target::new("switch").unwrap());
@@ -352,7 +380,7 @@ mod tests {
 
     #[test]
     fn build_requests_fail_clearly_without_a_toolchain() {
-        let response = dispatch(&Request::ToolchainInfo, &capabilities_without_toolchain());
+        let response = dispatch(&toolchain_of("switch"), &capabilities_without_toolchain());
         assert_eq!(response, Err(RemoteError::ToolchainNotInstalled));
     }
 }

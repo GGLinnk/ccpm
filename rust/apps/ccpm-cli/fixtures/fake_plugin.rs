@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::io;
 
+use ccpm_core::Target;
 use ccpm_plugin_protocol::{
     Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Request, Response, read_message,
     write_message,
@@ -33,7 +34,7 @@ fn main() -> Result<(), Error> {
             protocol_version: spoken_protocol(),
             name: "fake".to_owned(),
             version: "0.0.0".to_owned(),
-            targets: Vec::new(),
+            targets: vec![Target::new("switch").expect("\"switch\" is a valid target identifier")],
             capabilities: vec![
                 Capability::Package,
                 Capability::Build,

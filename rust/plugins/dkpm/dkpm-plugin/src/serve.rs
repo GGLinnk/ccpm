@@ -3,7 +3,6 @@
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
-use ccpm_core::Target;
 use ccpm_plugin_protocol::{
     Capability, Error, Hello, PROTOCOL_VERSION, Ready, RemoteError, Request, read_message,
     write_message,
@@ -11,6 +10,7 @@ use ccpm_plugin_protocol::{
 
 use crate::dispatch::dispatch;
 use crate::environment::Environment;
+use crate::targets::provided_targets;
 
 /// Read the host's handshake, which carries the settings of the session.
 pub(crate) fn read_hello<R: Read>(reader: &mut R) -> Result<Hello> {
@@ -52,7 +52,7 @@ fn ready() -> Ready {
         protocol_version: PROTOCOL_VERSION,
         name: "dkpm".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
-        targets: vec![Target::new("switch").expect("\"switch\" is a valid target identifier")],
+        targets: provided_targets(),
         capabilities: vec![
             Capability::Package,
             Capability::Build,

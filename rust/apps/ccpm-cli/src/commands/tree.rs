@@ -14,7 +14,7 @@ pub fn run(log: &LogSettings) -> Result<()> {
     let env = ProjectEnv::load(&cwd, None, None, log)?;
     let manifest = env.package.manifest();
 
-    let target = context::require_toolchain(&env.plugin)?.target;
+    let target = context::require_toolchain(&env.plugin, &env.target)?.target;
     let lockfile = ccpm_resolver::resolve(manifest, env.package.root(), &target, &env.plugin)
         .context("resolving dependencies")?;
 

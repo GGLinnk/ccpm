@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use ccpm_core::Target;
 use serde::{Deserialize, Serialize};
 
 /// An error a plugin returns when a requested operation fails.
@@ -14,6 +15,13 @@ use serde::{Deserialize, Serialize};
 pub enum RemoteError {
     /// The plugin has no toolchain installed.
     ToolchainNotInstalled,
+    /// The plugin does not build for the requested target.
+    TargetUnsupported {
+        /// The requested target.
+        target: Target,
+        /// The targets the plugin builds for.
+        provided: Vec<Target>,
+    },
     /// Required packages are not installed.
     MissingPackages {
         /// The packages that are missing.
@@ -50,6 +58,9 @@ impl fmt::Display for RemoteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RemoteError::ToolchainNotInstalled => f.write_str("the toolchain is not installed"),
+            RemoteError::TargetUnsupported { target, .. } => {
+                write!(f, "the {target} target is not provided")
+            }
             RemoteError::MissingPackages { packages, .. } => write!(
                 f,
                 "required packages are not installed: {}",

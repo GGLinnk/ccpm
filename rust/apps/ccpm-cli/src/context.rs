@@ -15,6 +15,8 @@ use ccpm_workspace::LoadedPackage;
 pub struct ProjectEnv {
     /// The project package being operated on.
     pub package: LoadedPackage,
+    /// The target operated on, one the plugin declares.
+    pub target: Target,
     /// The running plugin, serving every backend capability.
     pub plugin: ProcessBackend,
 }
@@ -37,7 +39,12 @@ impl ProjectEnv {
         let target = select_target(&package, target_override)?;
         let backend = select_backend(&package, &target, backend_override)?;
         let plugin = resolve_plugin(&backend, log)?;
-        Ok(ProjectEnv { package, plugin })
+        plugin.require_target(&target)?;
+        Ok(ProjectEnv {
+            package,
+            target,
+            plugin,
+        })
     }
 }
 
@@ -139,9 +146,9 @@ fn backend_set(plugin: &ProcessBackend) -> BackendSet {
     )
 }
 
-/// The plugin's toolchain, or why there is none to use.
-pub fn require_toolchain(plugin: &ProcessBackend) -> Result<ToolchainDescription> {
-    plugin.require_toolchain().map_err(|error| {
+/// The plugin's toolchain for `target`, or why there is none to use.
+pub fn require_toolchain(plugin: &ProcessBackend, target: &Target) -> Result<ToolchainDescription> {
+    plugin.require_toolchain(target).map_err(|error| {
         let advice = match error {
             BackendError::ToolchainNotInstalled => "run `ccpm toolchain install` first",
             _ => "the plugin could not describe its toolchain",
@@ -156,7 +163,7 @@ pub fn require_toolchain(plugin: &ProcessBackend) -> Result<ToolchainDescription
 /// the structured error the plugin reports stays useful to the user.
 pub fn run_build(env: &ProjectEnv, profile: Profile) -> Result<BuildReport> {
     let backends = backend_set(&env.plugin);
-    let toolchain = require_toolchain(&env.plugin)?;
+    let toolchain = require_toolchain(&env.plugin, &env.target)?;
     match ccpm_build::build(&BuildRequest {
         package: &env.package,
         profile,

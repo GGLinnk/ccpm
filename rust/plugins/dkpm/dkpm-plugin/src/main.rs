@@ -6,6 +6,7 @@
 mod dispatch;
 mod environment;
 mod serve;
+mod targets;
 
 use std::io::{self, Write};
 use std::process::ExitCode;
