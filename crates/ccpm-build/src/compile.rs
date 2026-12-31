@@ -2,7 +2,7 @@
 //!
 //! The application and every static library dependency compile through this module.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ccpm_backend::{BuildBackend, CompileLanguage, CompileUnit};
 use ccpm_manifest::BuildConfig;
@@ -10,7 +10,7 @@ use ccpm_toolchain::Toolchain;
 use rayon::prelude::*;
 
 use crate::error::{Error, Result};
-use crate::layout::BuildLayout;
+use crate::layout::{create_dir, object_path};
 use crate::sources::SourceFile;
 use crate::{fingerprint, flags};
 
@@ -36,7 +36,7 @@ pub(crate) struct Compiled {
     pub up_to_date: usize,
 }
 
-/// Compile a package's sources into objects under `layout`.
+/// Compile a package's sources into objects under `object_dir`.
 ///
 /// Language flags and defines come from the package's own build config, over the shared settings.
 /// Every stale unit is attempted, and the first failure is returned once all have run.
@@ -46,7 +46,7 @@ pub(crate) fn compile_package(
     build: &BuildConfig,
     include_dirs: &[PathBuf],
     settings: &CompileSettings<'_>,
-    layout: &BuildLayout,
+    object_dir: &Path,
 ) -> Result<Compiled> {
     let cxx_flags = flags::cxx_only_flags(build);
     let c_flags = flags::c_only_flags(build);
@@ -63,7 +63,7 @@ pub(crate) fn compile_package(
             }
             CompileUnit {
                 source: source.path.clone(),
-                object: layout.object_for(&source.path),
+                object: object_path(object_dir, &source.path),
                 language: source.language,
                 include_dirs: include_dirs.to_vec(),
                 defines: defines.clone(),
@@ -85,6 +85,7 @@ pub(crate) fn compile_package(
         units = units.len(),
         "compiling translation units",
     );
+    create_dir(object_dir)?;
     let failures: Vec<(&CompileUnit, Error)> = stale
         .par_iter()
         .filter_map(|unit| {

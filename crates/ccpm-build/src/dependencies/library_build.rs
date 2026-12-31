@@ -83,7 +83,7 @@ pub(crate) fn build_dependencies(
             &package.package.build,
             &include_dirs,
             settings,
-            layout,
+            &layout.dependency_object_dir(&package.package.name),
         )?;
         build.compiled += compiled.compiled;
         build.up_to_date += compiled.up_to_date;

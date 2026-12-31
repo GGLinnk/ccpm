@@ -118,7 +118,7 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         &package.build,
         &include_dirs,
         &settings,
-        &layout,
+        &layout.object_dir(),
     )?;
     let compiled = app.compiled + library_build.compiled;
     let up_to_date = app.up_to_date + library_build.up_to_date;

@@ -46,23 +46,14 @@ impl BuildLayout {
         self.deps_dir().join(format!("lib{package_name}.a"))
     }
 
-    /// The object-file path for a source file.
-    ///
-    /// The source path is sanitised into a single flat name so that sources
-    /// merged from different library roots cannot collide.
+    /// The directory holding the objects of one static library dependency.
+    pub(crate) fn dependency_object_dir(&self, package_name: &str) -> PathBuf {
+        self.object_dir().join(package_name)
+    }
+
+    /// The object-file path of a source file among the application's objects.
     pub fn object_for(&self, source: &Path) -> PathBuf {
-        let sanitised: String = source
-            .to_string_lossy()
-            .chars()
-            .map(|character| {
-                if character.is_alphanumeric() || character == '.' || character == '-' {
-                    character
-                } else {
-                    '_'
-                }
-            })
-            .collect();
-        self.object_dir().join(format!("{sanitised}.o"))
+        object_path(&self.object_dir(), source)
     }
 
     /// The linked ELF path for a package.
@@ -74,6 +65,25 @@ impl BuildLayout {
     pub fn fingerprint(&self) -> PathBuf {
         self.profile_dir.join("fingerprint")
     }
+}
+
+/// The object-file path of a source file within one object directory.
+///
+/// The source path is flattened into one file name.
+/// Every character but alphanumerics, `.` and `-` becomes `_`.
+pub(crate) fn object_path(object_dir: &Path, source: &Path) -> PathBuf {
+    let flattened: String = source
+        .to_string_lossy()
+        .chars()
+        .map(|character| {
+            if character.is_alphanumeric() || character == '.' || character == '-' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    object_dir.join(format!("{flattened}.o"))
 }
 
 /// Create a directory and every missing parent.
