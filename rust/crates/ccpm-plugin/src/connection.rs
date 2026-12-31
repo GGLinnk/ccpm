@@ -4,8 +4,8 @@ use std::io::{Read, Write};
 
 use ccpm_backend::Error as BackendError;
 use ccpm_plugin_protocol::{
-    Hello, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response, check_version,
-    read_message, write_message,
+    Hello, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response, read_message,
+    read_ready, write_message,
 };
 
 /// A bidirectional, length-framed connection to a plugin.
@@ -32,9 +32,7 @@ impl PluginConnection {
                 protocol_version: PROTOCOL_VERSION,
             },
         )?;
-        let ready: Ready = read_message(&mut self.reader)?;
-        check_version(PROTOCOL_VERSION, ready.protocol_version)?;
-        Ok(ready)
+        read_ready(&mut self.reader)
     }
 
     /// Send one capability request and await its reply.
@@ -106,6 +104,40 @@ mod tests {
             write_message(&mut reply_writer, &response).unwrap();
         });
         PluginConnection::new(Box::new(request_writer), Box::new(reply_reader))
+    }
+
+    /// The handshake reply of a later protocol, naming a capability unknown to this one.
+    #[derive(serde::Serialize)]
+    struct LaterReady {
+        protocol_version: u32,
+        capabilities: Vec<&'static str>,
+    }
+
+    #[test]
+    fn an_answer_of_another_protocol_is_refused_for_its_version() {
+        let later = PROTOCOL_VERSION + 1;
+        let (mut request_reader, request_writer) = pipe().unwrap();
+        let (reply_reader, mut reply_writer) = pipe().unwrap();
+        thread::spawn(move || {
+            let _hello: Hello = read_message(&mut request_reader).unwrap();
+            let ready = LaterReady {
+                protocol_version: later,
+                capabilities: vec!["a-later-capability"],
+            };
+            write_message(&mut reply_writer, &ready).unwrap();
+        });
+        let mut connection =
+            PluginConnection::new(Box::new(request_writer), Box::new(reply_reader));
+
+        let error = connection.handshake().unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                ccpm_plugin_protocol::Error::VersionMismatch { plugin, .. } if plugin == later
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]

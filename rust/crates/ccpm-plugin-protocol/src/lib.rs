@@ -16,7 +16,7 @@ mod request;
 pub use capability::Capability;
 pub use error::{Error, RemoteError, Result};
 pub use frame::{read_message, write_message};
-pub use handshake::{Hello, Ready, check_version};
+pub use handshake::{Hello, Ready, check_version, read_ready};
 pub use reply::{Reply, Response};
 pub use request::Request;
 
