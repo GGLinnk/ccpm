@@ -2,6 +2,8 @@
 //!
 //! Every message is safe to answer a client with.
 
+use ccpm_ccpkg::PackageNameError;
+
 /// A refused value.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -22,23 +24,9 @@ pub enum InputError {
         maximum: usize,
     },
 
-    /// A package name holds a character outside its grammar.
-    #[error("the {field} holds {character:?}; a name takes ASCII letters, digits and @ . _ + -")]
-    NameCharacter {
-        /// What the name is.
-        field: &'static str,
-        /// The first refused character.
-        character: char,
-    },
-
-    /// A package name starts like a hidden file or a command option.
-    #[error("the {field} starts with {character:?}")]
-    NameStart {
-        /// What the name is.
-        field: &'static str,
-        /// The refused first character.
-        character: char,
-    },
+    /// A package name the registry cannot serve.
+    #[error(transparent)]
+    Name(#[from] PackageNameError),
 
     /// A version holds a path separator or a control character.
     #[error("the version holds {character:?}")]

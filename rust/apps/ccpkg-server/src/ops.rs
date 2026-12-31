@@ -1,15 +1,13 @@
 //! Registry write operations: publish and yank.
 
 use base64::Engine;
-use ccpm_ccpkg::{IndexRecord, PublishRequest};
+use ccpm_ccpkg::{IndexRecord, MAX_REGISTRY_NAME_BYTES, PublishRequest, check_package_name};
 use ccpm_checksum::sha256_hex;
 
-use crate::defaults::{MAX_NAME_BYTES, MAX_REQUIREMENT_BYTES};
+use crate::defaults::MAX_REQUIREMENT_BYTES;
 use crate::error::Result;
 use crate::storage::{AddOutcome, Storage};
-use crate::validate::{
-    PublishRejection, check_length, check_package_name, check_published_version,
-};
+use crate::validate::{InputError, PublishRejection, check_length, check_published_version};
 
 /// The outcome of a publish attempt.
 pub enum PublishOutcome {
@@ -50,10 +48,10 @@ fn accept(body: &[u8]) -> core::result::Result<(PublishRequest, Vec<u8>), Publis
             _ => PublishRejection::NotJson(source),
         })?;
 
-    check_package_name("package name", &request.name)?;
+    check_package_name("package name", &request.name).map_err(InputError::from)?;
     check_published_version(&request.vers)?;
     for dependency in &request.deps {
-        check_package_name("dependency name", &dependency.name)?;
+        check_package_name("dependency name", &dependency.name).map_err(InputError::from)?;
         check_length(
             "dependency requirement",
             &dependency.req,
@@ -61,7 +59,7 @@ fn accept(body: &[u8]) -> core::result::Result<(PublishRequest, Vec<u8>), Publis
         )?;
     }
     if let Some(links) = &request.links {
-        check_length("linker name", links, MAX_NAME_BYTES)?;
+        check_length("linker name", links, MAX_REGISTRY_NAME_BYTES)?;
     }
     check_length("archive", &request.archive_base64, body.len())?;
 

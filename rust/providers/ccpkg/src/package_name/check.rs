@@ -1,24 +1,34 @@
-//! The package names the registry can store and serve.
-//!
-//! The grammar is pacman's, which the mirrored packages follow.
-//! Such a name is one file name on every host, and one URL segment without encoding.
+//! The check of a package name against the grammar.
 
-use crate::defaults::{MAX_NAME_BYTES, NAME_PUNCTUATION, NAME_RESERVED_STARTS};
-use crate::validate::error::InputError;
-use crate::validate::text::check_length;
+use crate::package_name::constants::{
+    MAX_REGISTRY_NAME_BYTES, NAME_PUNCTUATION, NAME_RESERVED_STARTS,
+};
+use crate::package_name::error::PackageNameError;
 
 /// Refuse a `field` holding a name outside the grammar.
-pub fn check_package_name(field: &'static str, name: &str) -> Result<(), InputError> {
-    check_length(field, name, MAX_NAME_BYTES)?;
+///
+/// # Errors
+///
+/// The [`PackageNameError`] of the first rule `name` breaks.
+pub fn check_package_name(field: &'static str, name: &str) -> Result<(), PackageNameError> {
+    if name.is_empty() {
+        return Err(PackageNameError::Empty { field });
+    }
+    if name.len() > MAX_REGISTRY_NAME_BYTES {
+        return Err(PackageNameError::TooLong {
+            field,
+            maximum: MAX_REGISTRY_NAME_BYTES,
+        });
+    }
     if let Some(character) = name.chars().find(|&character| {
         !character.is_ascii_alphanumeric() && !NAME_PUNCTUATION.contains(&character)
     }) {
-        return Err(InputError::NameCharacter { field, character });
+        return Err(PackageNameError::Character { field, character });
     }
     if let Some(character) = name.chars().next()
         && NAME_RESERVED_STARTS.contains(&character)
     {
-        return Err(InputError::NameStart { field, character });
+        return Err(PackageNameError::Start { field, character });
     }
     Ok(())
 }
@@ -48,7 +58,7 @@ mod tests {
             assert!(
                 matches!(
                     check_package_name("name", name),
-                    Err(InputError::NameCharacter { .. } | InputError::NameStart { .. }),
+                    Err(PackageNameError::Character { .. } | PackageNameError::Start { .. }),
                 ),
                 "{name:?} was accepted",
             );
@@ -61,7 +71,7 @@ mod tests {
             assert!(
                 matches!(
                     check_package_name("name", name),
-                    Err(InputError::NameStart { .. }),
+                    Err(PackageNameError::Start { .. }),
                 ),
                 "{name:?} was accepted",
             );
@@ -70,10 +80,18 @@ mod tests {
 
     #[test]
     fn refuses_a_name_too_long_to_name_an_archive() {
-        let name = "n".repeat(MAX_NAME_BYTES + 1);
+        let name = "n".repeat(MAX_REGISTRY_NAME_BYTES + 1);
         assert!(matches!(
             check_package_name("name", &name),
-            Err(InputError::TooLong { .. }),
+            Err(PackageNameError::TooLong { .. }),
+        ));
+    }
+
+    #[test]
+    fn refuses_an_empty_name() {
+        assert!(matches!(
+            check_package_name("name", ""),
+            Err(PackageNameError::Empty { .. }),
         ));
     }
 }

@@ -2,6 +2,7 @@
 
 use std::io::{self, Cursor, Read};
 
+use ccpm_ccpkg::check_package_name;
 use ccpm_http::ByteLimit;
 use tiny_http::{Method, Request, Response, Server};
 
@@ -15,7 +16,7 @@ use crate::error::{Error, Result};
 use crate::ops::{self, PublishOutcome};
 use crate::schedule::{ManualOutcome, MirrorService};
 use crate::storage::{Storage, YankOutcome};
-use crate::validate::{InputError, check_package_name, check_stored_version};
+use crate::validate::{InputError, check_stored_version};
 
 /// The body type every response carries.
 type Body = Cursor<Vec<u8>>;
@@ -151,7 +152,7 @@ fn serve_index(storage: &Storage, segments: &[&str]) -> Result<Response<Body>> {
         return Ok(status(STATUS_NOT_FOUND, "not found"));
     };
     if let Err(refused) = check_package_name("package name", name) {
-        return Ok(bad_request(&refused));
+        return Ok(bad_request(&refused.into()));
     }
     match storage.read_index_raw(name)? {
         Some(text) => Ok(Response::from_data(text.into_bytes())),
@@ -286,7 +287,7 @@ fn list_packages(storage: &Storage) -> Result<Response<Body>> {
 /// Serve a package's published version records as a JSON array.
 fn package_records(storage: &Storage, name: &str) -> Result<Response<Body>> {
     if let Err(refused) = check_package_name("package name", name) {
-        return Ok(bad_request(&refused));
+        return Ok(bad_request(&refused.into()));
     }
     json_response(&storage.read_index(name)?)
 }
