@@ -36,15 +36,13 @@ pub enum Error {
     #[error("serializing a response")]
     Serialize(#[source] serde_json::Error),
 
-    /// Binding the HTTP listener to its address failed.
-    #[error("binding the server to {addr}")]
-    Bind {
-        /// The address the server tried to bind.
-        addr: String,
-        /// The underlying bind failure.
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync + 'static>,
-    },
+    /// The work of a request panicked.
+    #[error("the work of the request did not finish")]
+    Task(#[source] tokio::task::JoinError),
+
+    /// The body of a publish could not be held on disk.
+    #[error("holding the publish body on disk")]
+    Upload(#[source] std::io::Error),
 
     /// A mirror run failed while talking to the devkitPro repository.
     #[error("mirroring the devkitPro repository failed")]

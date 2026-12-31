@@ -174,17 +174,31 @@ impl Storage {
         })
     }
 
-    /// Read a package version's archive, if stored.
-    pub fn read_archive(&self, name: &str, version: &str) -> Result<Option<Vec<u8>>> {
-        match fs::read(self.archive_file(name, version)) {
-            Ok(bytes) => Ok(Some(bytes)),
+    /// Open a package version's archive, if stored, with its length.
+    pub fn open_archive(&self, name: &str, version: &str) -> Result<Option<(fs::File, u64)>> {
+        let path = self.archive_file(name, version);
+        let opened = fs::File::open(&path).and_then(|file| {
+            let length = file.metadata()?.len();
+            Ok((file, length))
+        });
+        match opened {
+            Ok(archive) => Ok(Some(archive)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(source) => Err(Error::Io {
                 operation: "reading the archive of",
-                path: self.archive_file(name, version),
+                path,
                 source,
             }),
         }
+    }
+
+    /// A file of the data directory that no name reaches, gone once closed.
+    pub fn upload_file(&self) -> Result<fs::File> {
+        tempfile::tempfile_in(&self.root).map_err(|source| Error::Io {
+            operation: "creating a file for an upload in",
+            path: self.root.clone(),
+            source,
+        })
     }
 
     /// Every package name present in the index, sorted.

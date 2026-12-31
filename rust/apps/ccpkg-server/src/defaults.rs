@@ -1,11 +1,13 @@
-//! The bounds of what a client sends.
+//! The values of the settings unless configured otherwise, and the bounds of what is published.
 
-use ccpm_http::ByteLimit;
+/// The address the server binds.
+pub(crate) const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 
-/// Largest publish request accepted unless configured otherwise.
-///
-/// A publish carries its archive in base64, so archives of 90 MiB fit.
-pub(crate) const DEFAULT_MAX_PUBLISH_BODY: ByteLimit = ByteLimit::new(128 * 1024 * 1024);
+/// The registry data directory.
+pub(crate) const DEFAULT_DATA_DIRECTORY: &str = "ccpkg-data";
+
+/// How log records are rendered.
+pub(crate) const DEFAULT_LOG_FORMAT: &str = "human";
 
 /// Longest version, in bytes.
 ///

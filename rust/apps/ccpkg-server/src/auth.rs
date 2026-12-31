@@ -8,6 +8,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use hyper::HeaderMap;
+use hyper::header::AUTHORIZATION;
+
 use crate::error::{Error, Result};
 
 /// The set of API tokens a registry accepts.
@@ -40,11 +43,15 @@ impl Tokens {
         })
     }
 
-    /// Whether a bearer token is accepted.
+    /// Whether the headers of a request carry an accepted bearer token.
     ///
     /// A registry with no tokens accepts none, so writes are closed until a
     /// token is provisioned.
-    pub fn allows(&self, token: &str) -> bool {
-        self.accepted.contains(token)
+    pub fn authorizes(&self, headers: &HeaderMap) -> bool {
+        headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .is_some_and(|token| self.accepted.contains(token.trim()))
     }
 }

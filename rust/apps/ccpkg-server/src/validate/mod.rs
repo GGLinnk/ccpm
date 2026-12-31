@@ -2,9 +2,11 @@
 
 mod error;
 mod record;
+mod release;
 mod text;
 mod version;
 
 pub use error::{InputError, PublishRejection};
 pub use record::{check_edges, check_named_once, check_record};
-pub use version::{check_published_version, check_stored_version};
+pub use release::check_release;
+pub use version::check_published_version;

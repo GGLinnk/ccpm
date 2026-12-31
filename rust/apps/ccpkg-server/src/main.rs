@@ -4,11 +4,12 @@
 //! authenticated publishes and yanks.
 
 mod auth;
-mod constants;
+mod connection;
 mod defaults;
 mod error;
 mod mirror;
 mod ops;
+mod routes;
 mod schedule;
 mod server;
 mod storage;
@@ -17,11 +18,13 @@ mod validate;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use ccpm_http::ByteLimit;
-use ccpm_logging::LogFormat;
+use ccpm_logging::{DEFAULT_LOG_FILTER, LogFormat};
 use clap::{Parser, Subcommand};
 
+use crate::connection::ConnectionArgs;
+use crate::defaults::{DEFAULT_ADDRESS, DEFAULT_DATA_DIRECTORY, DEFAULT_LOG_FORMAT};
 use crate::mirror::MirrorArgs;
+use crate::routes::{PublishArgs, Registry};
 
 /// The ccpkg registry server.
 #[derive(Parser)]
@@ -32,10 +35,15 @@ struct Cli {
     command: Command,
     /// The log filter directive (a level like `info`, or a target directive
     /// like `ccpkg=debug`).
-    #[arg(long, env = "CCPKG_LOG", default_value = "info", global = true)]
+    #[arg(long, env = "CCPKG_LOG", default_value = DEFAULT_LOG_FILTER, global = true)]
     log_level: String,
     /// How log records are rendered.
-    #[arg(long, env = "CCPKG_LOG_FORMAT", default_value = "human", global = true)]
+    #[arg(
+        long,
+        env = "CCPKG_LOG_FORMAT",
+        default_value = DEFAULT_LOG_FORMAT,
+        global = true
+    )]
     log_format: LogFormat,
 }
 
@@ -45,29 +53,26 @@ enum Command {
     /// Serve the registry over HTTP.
     Serve {
         /// The address to bind.
-        #[arg(long, env = "CCPKG_ADDR", default_value = "127.0.0.1:8080")]
+        #[arg(long, env = "CCPKG_ADDR", default_value = DEFAULT_ADDRESS)]
         addr: String,
         /// The registry data directory.
-        #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
+        #[arg(long, env = "CCPKG_DATA", default_value = DEFAULT_DATA_DIRECTORY)]
         data: PathBuf,
         /// Enable the authenticated manual mirror-refresh endpoint
         /// (`POST /api/v1/mirror`), rate-limited to once an hour.
         #[arg(long, env = "CCPKG_ALLOW_MANUAL_REFRESH")]
         allow_manual_refresh: bool,
-        /// The largest publish request accepted, in bytes.
-        #[arg(
-            long,
-            env = "CCPKG_MAX_PUBLISH_BYTES",
-            default_value_t = defaults::DEFAULT_MAX_PUBLISH_BODY.bytes(),
-        )]
-        max_publish_bytes: u64,
+        #[command(flatten)]
+        publish: PublishArgs,
+        #[command(flatten)]
+        connections: ConnectionArgs,
         #[command(flatten)]
         mirror: MirrorArgs,
     },
     /// Mirror the devkitPro package repository into the registry.
     Mirror {
         /// The registry data directory.
-        #[arg(long, env = "CCPKG_DATA", default_value = "ccpkg-data")]
+        #[arg(long, env = "CCPKG_DATA", default_value = DEFAULT_DATA_DIRECTORY)]
         data: PathBuf,
         #[command(flatten)]
         mirror: MirrorArgs,
@@ -82,7 +87,8 @@ fn main() -> Result<()> {
             addr,
             data,
             allow_manual_refresh,
-            max_publish_bytes,
+            publish,
+            connections,
             mirror,
         } => {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
@@ -93,8 +99,8 @@ fn main() -> Result<()> {
                 allow_manual_refresh,
                 mirror.settings(),
             )?;
-            let publish_limit = ByteLimit::new(max_publish_bytes);
-            server::serve(&addr, storage, tokens, mirror, publish_limit)?;
+            let registry = Registry::new(storage, tokens, mirror, &publish);
+            server::serve(&addr, registry, &connections)?;
             Ok(())
         }
         Command::Mirror { data, mirror } => {
