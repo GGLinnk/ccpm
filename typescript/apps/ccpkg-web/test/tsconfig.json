@@ -1,6 +1,6 @@
 {
 	"extends": "$app/tsconfig",
-	"include": ["*.ts"],
+	"include": ["**/*.ts"],
 	"compilerOptions": {
 		"strict": true,
 		"types": ["$app/types", "bun"]
