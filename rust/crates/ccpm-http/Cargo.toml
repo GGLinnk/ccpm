@@ -1,0 +1,30 @@
+[package]
+name = "ccpm-http"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The HTTPS client of ccpm: TLS provider choice, user agent and size limits."
+
+[lints]
+workspace = true
+
+[dependencies]
+pkcs1 = "0.8.0"
+rustls = { version = "0.23.49", default-features = false, features = ["std", "tls12"] }
+# Exact pin: this pre-release accepts all-zero X25519 secrets and RSA keys under 2048 bits.
+# It also sets no AES-GCM record limit; src/tls/fallback covers all three.
+rustls-rustcrypto = "=0.1.0-pre.0"
+thiserror.workspace = true
+tracing.workspace = true
+ureq = { version = "3.6.1", default-features = false, features = [
+    "gzip",
+    "rustls-no-provider",
+    "rustls-webpki-roots",
+] }
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
+# Exact pins: an update re-reads the CPU features listed in src/tls/cpu_feature.rs.
+graviola = "=0.4.6"
+rustls-graviola = "=0.4.6"
