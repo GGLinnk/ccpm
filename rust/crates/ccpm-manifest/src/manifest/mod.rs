@@ -33,7 +33,7 @@ use ccpm_core::{Profile, Target};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::{toml_io, validate};
+use crate::{inherit, toml_io, validate};
 
 /// A parsed `ccpm.toml` manifest.
 ///
@@ -74,10 +74,13 @@ impl Manifest {
         toml_io::parse_str(text)
     }
 
-    /// Read a manifest file, parse it and check it against the schema invariants.
+    /// Read, complete and validate a manifest file.
+    ///
+    /// Each `{ workspace = true }` entry holds the value of the workspace root.
+    /// A package declaring no `[targets]` holds those of `[workspace.targets]`.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let manifest: Self = toml_io::read_file(path)?;
+        let manifest = inherit::read_manifest(path)?;
         validate::validate(&manifest).map_err(|source| Error::InvalidFile {
             path: path.to_path_buf(),
             source,
@@ -93,6 +96,11 @@ impl Manifest {
     /// Serialize the manifest and write it to a file.
     pub fn write_to_path(&self, path: impl AsRef<Path>) -> Result<()> {
         toml_io::write_file(self, path.as_ref())
+    }
+
+    /// The configuration of `profile`, empty when the manifest declares none.
+    pub fn profile_config(&self, profile: Profile) -> ProfileConfig {
+        self.profile.get(&profile).cloned().unwrap_or_default()
     }
 
     /// Check the manifest against the schema invariants.

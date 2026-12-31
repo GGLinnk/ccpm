@@ -3,6 +3,7 @@
 mod discover;
 mod edit;
 mod error;
+mod inherit;
 mod lockfile;
 mod manifest;
 mod toml_io;
@@ -13,6 +14,7 @@ pub use discover::{
 };
 pub use edit::{add_dependency, remove_dependency};
 pub use error::{Error, Result};
+pub use inherit::{EnclosingWorkspace, InheritanceError};
 pub use lockfile::{LOCKFILE_VERSION, LockedPackage, LockedSource, Lockfile};
 pub use manifest::{
     Assets, BackendOptions, BackendSelector, BuildConfig, Dependency, GitDependency, Library,

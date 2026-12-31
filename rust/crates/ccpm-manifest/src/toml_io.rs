@@ -22,6 +22,18 @@ pub(crate) fn read_file<T: DeserializeOwned>(path: &Path) -> Result<T> {
     parse_str(&text)
 }
 
+/// Read a manifest file and parse it, naming the file when it does not parse.
+pub(crate) fn read_manifest_file<T: DeserializeOwned>(path: &Path) -> Result<T> {
+    let text = fs::read_to_string(path).map_err(|source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    toml::from_str(&text).map_err(|source| Error::ParseFile {
+        path: path.to_path_buf(),
+        source: Box::new(source),
+    })
+}
+
 /// Serialize a value to TOML text.
 pub(crate) fn to_string<T: Serialize>(value: &T) -> Result<String> {
     toml::to_string(value).map_err(|source| Error::Serialize { source })

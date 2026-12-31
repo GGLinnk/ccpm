@@ -34,6 +34,7 @@ dkpm-backend = { version = "0.2.0", path = "rust/plugins/dkpm/dkpm-backend" }
 dkpm-toolchain = { version = "0.2.0", path = "rust/plugins/dkpm/dkpm-toolchain" }
 flate2 = "1.1.9"
 home = "0.5.9"
+pathdiff = "0.2.3"
 rayon = "1.12.0"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.228", features = ["derive"] }

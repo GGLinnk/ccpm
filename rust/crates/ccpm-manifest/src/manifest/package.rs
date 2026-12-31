@@ -1,5 +1,7 @@
 //! The `[package]` table.
 
+use std::path::PathBuf;
+
 use ccpm_core::{Language, Version};
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +16,9 @@ use crate::manifest::nacp::Nacp;
 pub struct Package {
     /// Package name.
     pub name: String,
+    /// The directory of the workspace root, when it is not above this package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<PathBuf>,
     /// Package version.
     pub version: Version,
     /// Package authors.

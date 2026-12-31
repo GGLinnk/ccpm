@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Package fields shared by every member of a workspace.
 ///
-/// The build layer applies these as defaults for members that do not set
-/// the corresponding field themselves.
+/// A member takes one by declaring `{ workspace = true }` for the field of its `[package]`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspacePackage {

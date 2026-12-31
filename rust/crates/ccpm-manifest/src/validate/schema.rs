@@ -54,6 +54,7 @@ pub fn validate(manifest: &Manifest) -> Result<(), ValidationError> {
 
     validate_targets(&manifest.targets)?;
     if let Some(workspace) = &manifest.workspace {
+        check_dependency_names(&workspace.dependencies)?;
         validate_targets(&workspace.targets)?;
     }
 

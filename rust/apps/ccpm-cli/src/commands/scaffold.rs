@@ -52,6 +52,7 @@ pub(crate) fn write_source_stub(project_dir: &Path) -> Result<()> {
 pub(crate) fn default_manifest(name: &str) -> Result<Manifest> {
     let package = Package {
         name: name.to_owned(),
+        workspace: None,
         version: Version::parse("0.1.0").context("constructing the default version")?,
         authors: Vec::new(),
         language: Language::Cpp,

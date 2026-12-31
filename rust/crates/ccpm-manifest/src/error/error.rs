@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::inherit::InheritanceError;
 use crate::validate::ValidationError;
 
 /// An error produced while reading, parsing, serializing, or validating a manifest or lockfile.
@@ -36,6 +37,22 @@ pub enum Error {
         source: toml::de::Error,
     },
 
+    /// A manifest file was not valid TOML or did not match the schema.
+    #[error("failed to parse {path}")]
+    ParseFile {
+        /// The manifest that was read.
+        path: PathBuf,
+        /// The underlying TOML parse error, boxed to keep results carrying this error small.
+        #[source]
+        source: Box<toml::de::Error>,
+    },
+
+    /// A manifest could not take what it asks of its workspace.
+    ///
+    /// Boxed: its paths and entry names would make every result carrying this error large.
+    #[error(transparent)]
+    Inheritance(Box<InheritanceError>),
+
     /// The value could not be serialized to TOML.
     #[error("failed to serialize TOML")]
     Serialize {
@@ -65,6 +82,12 @@ pub enum Error {
         #[source]
         source: ValidationError,
     },
+}
+
+impl From<InheritanceError> for Error {
+    fn from(error: InheritanceError) -> Self {
+        Error::Inheritance(Box::new(error))
+    }
 }
 
 /// Result alias for fallible ccpm-manifest operations.
