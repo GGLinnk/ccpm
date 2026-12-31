@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MergeMode {
-    /// Compile the library's sources directly into the consumer.
+    /// Compile the library into its own static archive and link it, the way
+    /// cargo builds a dependency crate.
     #[default]
-    Source,
-    /// Link the library as a prebuilt static archive. Reserved; not built in M1.
     Static,
+    /// Compile the library's sources directly into the consumer, inlining it
+    /// rather than linking a separate archive.
+    Source,
 }
