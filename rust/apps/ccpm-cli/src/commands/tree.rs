@@ -15,9 +15,14 @@ pub fn run(args: &TreeArgs, log: &LogSettings) -> Result<()> {
     let project = context::discover_project(&cwd)?;
     let connected = context::connect(&project, &args.selection.selection(), None, None, log)?;
 
+    // The tree shows what a build would use, the locked versions among it.
+    let held = ccpm_build::read_lockfile(&project)
+        .map_err(context::advised_on_lock)?
+        .unwrap_or_default();
     for built in &connected {
         let target = context::require_toolchain(&built.plugin, &built.group.target)?.target;
-        let lockfile = ccpm_build::resolve_project(&project, &target, &built.plugin)
+        let lockfile = ccpm_build::resolve_project(&project, &target, &built.plugin, &held)
+            .map_err(context::advised_on_lock)
             .context("resolving dependencies")?;
         for package in &built.group.packages {
             println!("{}", package.name());

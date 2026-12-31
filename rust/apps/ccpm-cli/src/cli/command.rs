@@ -4,7 +4,7 @@ use clap::Subcommand;
 
 use crate::cli::{
     AddArgs, BuildArgs, InitArgs, LoginArgs, NewArgs, PluginArgs, PublishArgs, RemoveArgs, RunArgs,
-    SearchArgs, ToolchainArgs, TreeArgs,
+    SearchArgs, ToolchainArgs, TreeArgs, UpdateArgs,
 };
 
 /// The ccpm subcommands.
@@ -24,8 +24,8 @@ pub enum Command {
     Remove(RemoveArgs),
     /// Search the package index.
     Search(SearchArgs),
-    /// Re-resolve dependencies and rewrite ccpm.lock.
-    Update,
+    /// Move the locked versions to what their sources offer, and rewrite ccpm.lock.
+    Update(UpdateArgs),
     /// Publish the current package to a ccpkg registry.
     Publish(PublishArgs),
     /// Store the API token of a ccpkg registry, read from standard input or `CCPM_TOKEN`.

@@ -4,10 +4,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use ccpm_backend::{BackendSet, Error as BackendError};
-use ccpm_build::{BuildReport, BuildRequest, Error as BuildError, TargetBuild};
+use ccpm_build::{BuildReport, BuildRequest, Error as BuildError, LockWrite, TargetBuild};
 use ccpm_core::{BackendKind, Profile, Target};
 use ccpm_logging::LogSettings;
+use ccpm_manifest::Error as ManifestError;
 use ccpm_plugin::{PluginStore, ProcessBackend};
+use ccpm_resolver::Error as ResolveError;
 use ccpm_toolchain::ToolchainDescription;
 use ccpm_workspace::{
     Error as WorkspaceError, LoadedPackage, Project, Selection, TargetGroup, group_by_target,
@@ -175,6 +177,27 @@ pub fn require_toolchain(plugin: &ProcessBackend, target: &Target) -> Result<Too
     })
 }
 
+/// A failure of the lockfile with what settles it, and any other failure as it is.
+pub fn advised_on_lock(error: BuildError) -> anyhow::Error {
+    let advice = match &error {
+        BuildError::Resolve(ResolveError::LockedPackagesUnavailable { .. }) => {
+            "run `ccpm update` to move ccpm.lock to what the package source offers; \
+             a package it no longer offers has to leave ccpm.toml"
+        }
+        BuildError::LockfileMissing { .. } | BuildError::LockfileOutdated { .. } => {
+            "`--locked` forbids any change to ccpm.lock; run without it, then commit the file"
+        }
+        BuildError::UnreadableLockfile {
+            source: ManifestError::UnsupportedLockfileVersion { .. },
+        } => "use the ccpm release that wrote ccpm.lock",
+        BuildError::UnreadableLockfile { .. } => {
+            "repair ccpm.lock, or delete it and run `ccpm update`"
+        }
+        _ => return error.into(),
+    };
+    anyhow::Error::new(error).context(advice)
+}
+
 /// Run the build pipeline against the plugins of the selected packages.
 ///
 /// A missing-packages failure is surfaced with the exact install command, so
@@ -183,6 +206,7 @@ pub fn run_build(
     project: &Project,
     connected: &[PluginGroup<'_>],
     profile: Profile,
+    lock_write: LockWrite,
 ) -> Result<BuildReport> {
     let toolchains: Vec<ToolchainDescription> = connected
         .iter()
@@ -206,6 +230,7 @@ pub fn run_build(
         project,
         profile,
         targets: &targets,
+        lock_write,
         on_diagnostic: &|diagnostic| eprintln!("{diagnostic}"),
     }) {
         Ok(report) => Ok(report),
@@ -220,6 +245,6 @@ pub fn run_build(
             eprintln!("install them with:\n  {install_command}");
             bail!("missing package dependencies")
         }
-        Err(other) => Err(other.into()),
+        Err(other) => Err(advised_on_lock(other)),
     }
 }

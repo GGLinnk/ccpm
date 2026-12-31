@@ -13,6 +13,7 @@ use std::thread;
 use ccpm_plugin_protocol::PROTOCOL_VERSION;
 use tempfile::TempDir;
 
+mod lock_commands;
 mod workspace_commands;
 
 /// A token no output may carry.

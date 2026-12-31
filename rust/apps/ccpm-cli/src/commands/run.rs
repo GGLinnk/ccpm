@@ -29,7 +29,7 @@ pub fn run(args: &RunArgs, log: &LogSettings) -> Result<()> {
         Profile::Dev
     };
 
-    let report = context::run_build(&project, &connected, profile)?;
+    let report = context::run_build(&project, &connected, profile, args.lock.write())?;
     let artifact = report
         .packages
         .iter()

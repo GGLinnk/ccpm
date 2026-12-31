@@ -1,6 +1,6 @@
 //! The arguments of `build`.
 
-use crate::cli::SelectionArgs;
+use crate::cli::{LockArgs, SelectionArgs};
 
 /// Arguments for the `build` subcommand.
 #[derive(clap::Args)]
@@ -17,4 +17,7 @@ pub struct BuildArgs {
     /// The packages to build.
     #[command(flatten)]
     pub selection: SelectionArgs,
+    /// Whether the lockfile may change.
+    #[command(flatten)]
+    pub lock: LockArgs,
 }

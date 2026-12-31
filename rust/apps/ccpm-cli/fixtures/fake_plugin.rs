@@ -3,6 +3,8 @@
 //! `FAKE_PLUGIN_TOOLCHAIN` chooses what it says about its toolchain: `ready` builds.
 //! `FAKE_PLUGIN_PROTOCOL` makes it speak another protocol version than the current one.
 //! `FAKE_PLUGIN_JOURNAL` names a file it appends one line to for each file it makes or deploys.
+//! `FAKE_PLUGIN_PACKAGES` lists the packages its source offers, as `name=version,name=version`.
+//! `FAKE_PLUGIN_TARGETS` lists the targets it declares, separated by commas, instead of `switch`.
 //! A source holding `#warning` compiles with a diagnostic.
 
 use std::collections::BTreeMap;
@@ -11,7 +13,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use ccpm_backend::{BuiltFile, Diagnostic};
+use ccpm_backend::{BuiltFile, Diagnostic, PackageMeta};
 use ccpm_core::Target;
 use ccpm_plugin_protocol::{
     Capability, Error, PROTOCOL_VERSION, Ready, RemoteError, Reply, Request, Response,
@@ -40,7 +42,7 @@ fn main() -> Result<(), Error> {
             protocol_version: spoken_protocol(),
             name: "fake".to_owned(),
             version: "0.0.0".to_owned(),
-            targets: vec![switch()],
+            targets: targets(),
             capabilities: vec![
                 Capability::Package,
                 Capability::Build,
@@ -79,7 +81,7 @@ fn serve(request: Request) -> Response {
             default_libraries: Vec::new(),
         }),
         Request::EnsureInstalled { .. } => Reply::Done,
-        Request::ResolvedMeta { .. } => Reply::ResolvedMeta(None),
+        Request::ResolvedMeta { name } => Reply::ResolvedMeta(offered(&name)),
         Request::Compile { unit } => {
             let source = fs::read_to_string(&unit.source).map_err(failed)?;
             let mut built = make("compile", &unit.source, &unit.object)?;
@@ -136,9 +138,28 @@ fn failed(error: io::Error) -> RemoteError {
     RemoteError::failed(error.to_string())
 }
 
-/// The one target the fake plugin builds for.
-fn switch() -> Target {
-    Target::new("switch").expect("\"switch\" is a valid target identifier")
+/// The targets the fake plugin declares.
+fn targets() -> Vec<Target> {
+    let named = env::var("FAKE_PLUGIN_TARGETS").unwrap_or_else(|_| "switch".to_owned());
+    named
+        .split(',')
+        .map(|name| Target::new(name).expect("the tests name valid target identifiers"))
+        .collect()
+}
+
+/// The package `name` as the source of the fake plugin offers it, none when it does not.
+fn offered(name: &str) -> Option<PackageMeta> {
+    let packages = env::var("FAKE_PLUGIN_PACKAGES").ok()?;
+    let (_, version) = packages
+        .split(',')
+        .filter_map(|package| package.split_once('='))
+        .find(|(listed, _)| *listed == name)?;
+    Some(PackageMeta {
+        name: name.to_owned(),
+        version: version.to_owned(),
+        checksum: None,
+        depends: Vec::new(),
+    })
 }
 
 /// The protocol version the handshake declares.

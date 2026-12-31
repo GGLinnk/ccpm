@@ -30,7 +30,7 @@ fn main() -> Result<()> {
         Command::Add(args) => commands::add::run(&args),
         Command::Remove(args) => commands::remove::run(&args),
         Command::Search(args) => commands::search::run(&args, &log),
-        Command::Update => commands::update::run(&log),
+        Command::Update(args) => commands::update::run(&args, &log),
         Command::Publish(args) => commands::publish::run(&args),
         Command::Login(args) => {
             let token_source = matches
