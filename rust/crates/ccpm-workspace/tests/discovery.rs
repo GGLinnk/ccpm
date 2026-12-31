@@ -1,4 +1,4 @@
-//! End-to-end discovery and setting-merge checks over on-disk project trees.
+//! End-to-end discovery and workspace-setting checks over on-disk project trees.
 
 use std::fs;
 use std::path::Path;
@@ -87,7 +87,7 @@ fn a_member_takes_the_targets_and_profiles_of_the_workspace_root() {
     assert_eq!(loaded.manifest().package.as_ref().unwrap().name, "app");
 
     let workspace = loaded.workspace().expect("member belongs to a workspace");
-    assert_eq!(workspace.member_dirs(), vec![app_dir.clone()]);
+    assert_eq!(workspace.member_dirs().unwrap(), vec![app_dir.clone()]);
     assert_eq!(
         workspace.member_manifest_paths().unwrap(),
         vec![app_dir.join("ccpm.toml")],

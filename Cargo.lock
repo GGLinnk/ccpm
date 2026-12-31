@@ -396,8 +396,10 @@ version = "0.2.0"
 dependencies = [
  "ccpm-core",
  "ccpm-manifest",
+ "glob",
  "tempfile",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -866,6 +868,12 @@ checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "graviola"

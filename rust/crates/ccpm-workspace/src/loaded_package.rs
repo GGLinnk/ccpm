@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use ccpm_core::{BackendKind, Profile, Target};
-use ccpm_manifest::{Manifest, ProfileConfig, Targets, manifest_dir, manifests_upward};
+use ccpm_manifest::{Manifest, Package, ProfileConfig, Targets};
 
 use crate::error::{Error, Result};
+use crate::project::Project;
 use crate::workspace_root::WorkspaceRoot;
 
 /// A ccpm package loaded from disk together with its workspace context.
@@ -14,35 +15,46 @@ pub struct LoadedPackage {
     root: PathBuf,
     manifest_path: PathBuf,
     manifest: Manifest,
+    package: Package,
     workspace: Option<WorkspaceRoot>,
 }
 
 impl LoadedPackage {
     /// Discover and load the package enclosing `start`.
     ///
-    /// Walks upward from `start` for the nearest `ccpm.toml`, then continues
-    /// upward for a manifest that declares `[workspace]`.
+    /// # Errors
+    ///
+    /// No manifest is at or above `start`, or the one found is a workspace root without a package.
+    /// Otherwise the failures of [`Project::discover`].
     pub fn discover(start: &Path) -> Result<Self> {
-        let manifests = manifests_upward(start);
-        let manifest_path = manifests
-            .first()
-            .cloned()
-            .ok_or_else(|| Error::ManifestNotFound {
-                start: start.to_path_buf(),
-            })?;
-
-        let manifest = Manifest::from_path(&manifest_path)?;
-        if manifest.package.is_none() {
-            return Err(Error::NotAPackage { manifest_path });
+        let project = Project::discover(start)?;
+        match project.current() {
+            Some(package) => Ok(package.clone()),
+            None => Err(Error::NotAPackage {
+                manifest_path: project.manifest_path().to_path_buf(),
+            }),
         }
+    }
 
-        let workspace = discover_workspace(&manifests, &manifest_path, &manifest)?;
-        let root = manifest_dir(&manifest_path);
-
+    /// The package the manifest at `manifest_path` declares, in the directory `root`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotAPackage`] when the manifest has no `[package]`.
+    pub(crate) fn from_manifest(
+        root: PathBuf,
+        manifest_path: PathBuf,
+        manifest: Manifest,
+        workspace: Option<WorkspaceRoot>,
+    ) -> Result<Self> {
+        let Some(package) = manifest.package.clone() else {
+            return Err(Error::NotAPackage { manifest_path });
+        };
         Ok(LoadedPackage {
             root,
             manifest_path,
             manifest,
+            package,
             workspace,
         })
     }
@@ -62,6 +74,16 @@ impl LoadedPackage {
         &self.manifest
     }
 
+    /// The `[package]` table.
+    pub fn package(&self) -> &Package {
+        &self.package
+    }
+
+    /// The package name.
+    pub fn name(&self) -> &str {
+        &self.package.name
+    }
+
     /// The enclosing workspace, when the package belongs to one.
     pub fn workspace(&self) -> Option<&WorkspaceRoot> {
         self.workspace.as_ref()
@@ -69,18 +91,9 @@ impl LoadedPackage {
 
     /// The `[targets]` that apply to this package.
     ///
-    /// The member's own `[targets]` win; a member that declares none inherits
-    /// the workspace `[workspace.targets]`.
+    /// The member's own `[targets]` win.
+    /// A member that declares none holds the workspace `[workspace.targets]`.
     pub fn targets(&self) -> &Targets {
-        if !self.manifest.targets.is_empty() {
-            return &self.manifest.targets;
-        }
-        if let Some(workspace) = &self.workspace
-            && let Some(section) = &workspace.manifest().workspace
-            && !section.targets.is_empty()
-        {
-            return &section.targets;
-        }
         &self.manifest.targets
     }
 
@@ -108,35 +121,9 @@ impl LoadedPackage {
     ///
     /// It is that of the workspace root for a member, and the package's own otherwise.
     pub fn effective_profile(&self, profile: Profile) -> ProfileConfig {
-        let owner = self
-            .workspace
+        self.workspace
             .as_ref()
-            .map_or(&self.manifest, WorkspaceRoot::manifest);
-        owner.profile.get(&profile).cloned().unwrap_or_default()
+            .map_or(&self.manifest, WorkspaceRoot::manifest)
+            .profile_config(profile)
     }
 }
-
-/// Find the workspace a package belongs to among the manifests above it.
-fn discover_workspace(
-    manifests: &[PathBuf],
-    package_manifest_path: &Path,
-    package_manifest: &Manifest,
-) -> Result<Option<WorkspaceRoot>> {
-    for path in manifests {
-        if path == package_manifest_path {
-            if package_manifest.workspace.is_some() {
-                return Ok(Some(WorkspaceRoot::from_loaded(
-                    path.clone(),
-                    package_manifest.clone(),
-                )));
-            }
-            continue;
-        }
-        let manifest = Manifest::from_path(path)?;
-        if manifest.workspace.is_some() {
-            return Ok(Some(WorkspaceRoot::from_loaded(path.clone(), manifest)));
-        }
-    }
-    Ok(None)
-}
-

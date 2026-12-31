@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Workspace root and member discovery with profile and setting merge."
+description = "Projects and workspaces: discovery, membership and the choice of what to build."
 
 [lints]
 workspace = true
@@ -13,7 +13,9 @@ workspace = true
 [dependencies]
 ccpm-core.workspace = true
 ccpm-manifest.workspace = true
+glob.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
