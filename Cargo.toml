@@ -18,6 +18,7 @@ base64 = "0.23.1"
 ccpm-backend = { version = "0.1.0", path = "rust/crates/ccpm-backend" }
 ccpm-build = { version = "0.1.0", path = "rust/crates/ccpm-build" }
 ccpm-ccpkg = { version = "0.1.0", path = "rust/providers/ccpkg" }
+ccpm-checksum = { version = "0.1.0", path = "rust/crates/ccpm-checksum" }
 ccpm-core = { version = "0.1.0", path = "rust/crates/ccpm-core" }
 ccpm-http = { version = "0.1.0", path = "rust/crates/ccpm-http" }
 ccpm-logging = { version = "0.1.0", path = "rust/crates/ccpm-logging" }
