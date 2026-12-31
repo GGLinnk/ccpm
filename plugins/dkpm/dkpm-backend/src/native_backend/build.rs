@@ -51,10 +51,10 @@ impl NativeBuildBackend {
 
     /// Build the archiver command line.
     ///
-    /// `rcs`: insert with replacement, create the archive, and write a symbol
-    /// index, the conventional flags for building a static library.
+    /// `gcc-ar` indexes the symbols of link-time-optimization objects, as plain `ar` may not.
+    /// `rcs` inserts the objects, creates the archive and writes its symbol index.
     fn archive_command(&self, objects: &[PathBuf], output: &Path) -> Command {
-        let mut command = Command::new(self.target.tool("ar"));
+        let mut command = Command::new(self.target.tool("gcc-ar"));
         command.arg("rcs").arg(output).args(objects);
         self.devkitpro.apply_env(&mut command);
         command
@@ -99,7 +99,7 @@ impl BuildBackend for NativeBuildBackend {
         remove_if_present(output)?;
         process::run(
             &mut self.archive_command(objects, output),
-            "aarch64-none-elf-ar",
+            "aarch64-none-elf-gcc-ar",
         )?;
         Ok(output.to_path_buf())
     }
@@ -221,14 +221,14 @@ mod tests {
     }
 
     #[test]
-    fn archive_command_invokes_ar_with_replace_create_index() {
+    fn archive_command_invokes_the_lto_aware_archiver() {
         let (_temp, backend) = backend();
         let command = backend.archive_command(
             &[PathBuf::from("a.o"), PathBuf::from("b.o")],
             Path::new("libfoo.a"),
         );
 
-        assert!(command.get_program().to_string_lossy().contains("ar"));
+        assert!(command.get_program().to_string_lossy().contains("gcc-ar"));
         let args = args(&command);
         assert_eq!(args.first().map(String::as_str), Some("rcs"));
         assert!(args.contains(&"libfoo.a".to_owned()));
