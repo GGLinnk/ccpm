@@ -10,11 +10,14 @@ const get = async (path: string): Promise<Response> => {
 	return res;
 };
 
+/** Time the registry has to answer its health check before it counts as offline. */
+const HEALTH_TIMEOUT_MS = 3000;
+
 /** Whether the registry backend answers its health check. Server-side only. */
 export const isRegistryOnline = async (): Promise<boolean> => {
 	try {
 		const res = await fetch(`${registryUrl()}/health`, {
-			signal: AbortSignal.timeout(3000)
+			signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)
 		});
 		return res.ok;
 	} catch {

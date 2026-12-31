@@ -13,8 +13,10 @@
 
 	let { data, children } = $props();
 
-	// Liveness for the mid-session case: the page loaded online, so track the
-	// registry in the background and surface a banner if it drops.
+	/** Delay between two liveness probes of an open page. */
+	const PROBE_INTERVAL_MS = 20_000;
+
+	// The page loaded online: a background probe raises the banner if the registry drops.
 	let online = $state(true);
 
 	$effect(() => {
@@ -25,7 +27,7 @@
 			} catch {
 				online = false;
 			}
-		}, 20000);
+		}, PROBE_INTERVAL_MS);
 		return () => clearInterval(id);
 	});
 

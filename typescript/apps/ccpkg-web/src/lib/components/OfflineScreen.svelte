@@ -5,30 +5,32 @@
 	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 
-	// Retry backoff: 10 probes 5s apart, then 5 at 10s, 2 at 20s, then 60s forever.
-	const SCHEDULE: { interval: number; count: number }[] = [
-		{ interval: 5, count: 10 },
-		{ interval: 10, count: 5 },
-		{ interval: 20, count: 2 },
-		{ interval: 60, count: Infinity }
+	// Retry backoff: each phase waits longer between probes, and the last one never ends.
+	const SCHEDULE: { waitSeconds: number; probes: number }[] = [
+		{ waitSeconds: 5, probes: 10 },
+		{ waitSeconds: 10, probes: 5 },
+		{ waitSeconds: 20, probes: 2 },
+		{ waitSeconds: 60, probes: Infinity }
 	];
+
+	const COUNTDOWN_STEP_MS = 1000;
 
 	/** Seconds to wait before the probe numbered `attempt` (zero-based). */
 	const intervalFor = (attempt: number): number => {
 		let remaining = attempt;
 		for (const phase of SCHEDULE) {
-			if (remaining < phase.count) return phase.interval;
-			remaining -= phase.count;
+			if (remaining < phase.probes) return phase.waitSeconds;
+			remaining -= phase.probes;
 		}
-		return SCHEDULE[SCHEDULE.length - 1].interval;
+		return SCHEDULE[SCHEDULE.length - 1].waitSeconds;
 	};
 
 	let attempts = 0;
 	let seconds = $state(intervalFor(0));
 	let checking = $state(false);
 
-	// Count down each second; on zero, probe the same-origin health route and
-	// reload once the server is back, then wait the next scheduled interval.
+	// Counts down, probes the same-origin health route at zero and reloads once the server is back.
+	// A failed probe starts the next scheduled wait.
 	$effect(() => {
 		const tick = async () => {
 			if (checking) return;
@@ -48,7 +50,7 @@
 			checking = false;
 			seconds = intervalFor(attempts);
 		};
-		const id = setInterval(tick, 1000);
+		const id = setInterval(tick, COUNTDOWN_STEP_MS);
 		return () => clearInterval(id);
 	});
 </script>
