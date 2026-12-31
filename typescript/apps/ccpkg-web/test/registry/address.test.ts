@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { setRegistrySettings } from '../harness/registry-settings.js';
 
-const configure = (server?: string, url?: string) =>
-	mock.module('$app/env/private', () => ({ CCPKG_SERVER: server, CCPKG_URL: url }));
+const configure = (server?: string, url?: string) => setRegistrySettings({ server, url });
 
 configure();
 const { canonicalUrl, registryUrl } = await import('../../src/lib/registry/address.js');

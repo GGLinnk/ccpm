@@ -1,24 +1,32 @@
+import { CCPKG_REQUEST_TIMEOUT_MS } from '$app/env/private';
 import { registryUrl } from './address.js';
 import { RegistryPayloadError } from './errors/payload.js';
 import { RegistryStatusError } from './errors/status.js';
+import { RegistryTimeoutError } from './errors/timeout.js';
 import { RegistryUnreachableError } from './errors/unreachable.js';
 import { readPackageRecord, type PackageRecord } from './package-record.js';
 import { readPackageSummary, type PackageSummary } from './package-summary.js';
 import { MAX_PACKAGE_NAME_LENGTH } from './payload/limits.js';
 import { readList } from './payload/read-list.js';
+import { requestLimitMs } from './request-limit.js';
 
 /** The JSON the registry answers a path with, unchecked. */
 const getJson = async (path: string): Promise<unknown> => {
+	const limitMs = requestLimitMs(CCPKG_REQUEST_TIMEOUT_MS);
+	// One limit covers the whole request, the reading of its body included.
+	const signal = AbortSignal.timeout(limitMs);
 	let response: Response;
 	try {
-		response = await fetch(`${registryUrl()}${path}`);
+		response = await fetch(`${registryUrl()}${path}`, { signal });
 	} catch (cause) {
+		if (signal.aborted) throw new RegistryTimeoutError(path, limitMs, cause);
 		throw new RegistryUnreachableError(path, cause);
 	}
 	if (!response.ok) throw new RegistryStatusError(path, response.status);
 	try {
 		return await response.json();
 	} catch (cause) {
+		if (signal.aborted) throw new RegistryTimeoutError(path, limitMs, cause);
 		throw new RegistryPayloadError(path, cause);
 	}
 };
