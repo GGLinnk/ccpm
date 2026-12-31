@@ -73,6 +73,19 @@ fn source_label(source: &LockedSource) -> &'static str {
     match source {
         LockedSource::Registry { .. } => "registry",
         LockedSource::Git { .. } => "git",
-        LockedSource::Path { .. } => "path, source-merged",
+        LockedSource::Path { .. } => "path",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_dependency_is_labelled_without_a_merge_mode() {
+        let source = LockedSource::Path {
+            path: "displaylib".into(),
+        };
+        assert_eq!(source_label(&source), "path");
     }
 }
