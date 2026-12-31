@@ -249,3 +249,189 @@ fn a_build_installs_what_its_packages_need_and_locks_every_member() {
         assert!(lock.contains(entry), "{entry}: {lock}");
     }
 }
+
+/// The defines in the long form each compile output of `package` holds, by package and feature.
+fn package_defines(project: &Project, package: &str) -> BTreeSet<String> {
+    let objects = project.output(&format!("obj/{package}"));
+    let mut defines = BTreeSet::new();
+    for object in fs::read_dir(objects).unwrap() {
+        let text = fs::read_to_string(object.unwrap().path()).unwrap();
+        defines.extend(
+            text.lines()
+                .filter_map(|line| line.strip_prefix("define:CCPM_PACKAGE_"))
+                .map(str::to_owned),
+        );
+    }
+    defines
+}
+
+/// An application on `outer`, which is on `inner`, and on `bare`, which exports no header.
+///
+/// Each has a `default` feature of one feature.
+fn layered() -> Project {
+    let project = Project::new();
+    project.application(
+        "outer = { path = \"outer\" }\nbare = { path = \"bare\" }\n\n\
+         [features]\ndefault = [\"app\"]\napp = []\n",
+    );
+    project.library(
+        "outer",
+        "\n[dependencies]\ninner = { path = \"../inner\" }\n\n[features]\ndefault = [\"o\"]\no = []\n",
+    );
+    project.library("inner", "\n[features]\ndefault = [\"i\"]\ni = []\n");
+    project.library("bare", "\n[features]\ndefault = [\"b\"]\nb = []\n");
+    project.replace("bare/ccpm.toml", "includes = [\"include\"]\n", "");
+    project
+}
+
+/// The long form of `default` and of one feature for each of these packages.
+fn long(packages: &[(&str, &str)]) -> BTreeSet<String> {
+    packages
+        .iter()
+        .flat_map(|(package, feature)| {
+            [
+                format!("{package}_FEATURE_DEFAULT"),
+                format!("{package}_FEATURE_{feature}"),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn a_source_sees_the_features_of_every_package_whose_headers_it_can_include() {
+    let project = layered();
+
+    project.build().unwrap();
+
+    assert_eq!(
+        package_defines(&project, "demoapp"),
+        long(&[("DEMOAPP", "APP"), ("OUTER", "O"), ("INNER", "I")])
+    );
+    assert_eq!(
+        package_defines(&project, "outer"),
+        long(&[("OUTER", "O"), ("INNER", "I")])
+    );
+    assert_eq!(package_defines(&project, "inner"), long(&[("INNER", "I")]));
+    // Its own sources alone read what it has.
+    assert_eq!(package_defines(&project, "bare"), long(&[("BARE", "B")]));
+}
+
+#[test]
+fn the_short_form_stays_private_to_its_package() {
+    let project = layered();
+
+    project.build().unwrap();
+
+    assert_eq!(defines(&project, "demoapp"), set(&["APP", "DEFAULT"]));
+    assert_eq!(defines(&project, "outer"), set(&["DEFAULT", "O"]));
+    assert_eq!(defines(&project, "inner"), set(&["DEFAULT", "I"]));
+}
+
+/// The long form defines of each object of the application, one set for each, in order.
+fn application_objects(project: &Project) -> Vec<BTreeSet<String>> {
+    let mut seen: Vec<BTreeSet<String>> = fs::read_dir(project.output("obj/demoapp"))
+        .unwrap()
+        .map(|object| object.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "o"))
+        .map(|object| {
+            fs::read_to_string(object)
+                .unwrap()
+                .lines()
+                .filter_map(|line| line.strip_prefix("define:CCPM_PACKAGE_"))
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect();
+    seen.sort();
+    seen
+}
+
+#[test]
+fn a_merged_library_reads_the_headers_of_the_application_as_the_application_does() {
+    let project = Project::new();
+    project.application(
+        "inline = { path = \"inline\" }\n\n[features]\ndefault = [\"app\"]\napp = []\n",
+    );
+    project.library(
+        "inline",
+        "merge = \"source\"\n\n[features]\ndefault = [\"m\"]\nm = []\n",
+    );
+
+    project.build().unwrap();
+    // The application exports no folder of headers, so the library reads none of them.
+    let both = long(&[("DEMOAPP", "APP"), ("INLINE", "M")]);
+    assert_eq!(
+        application_objects(&project),
+        [both.clone(), long(&[("INLINE", "M")])]
+    );
+
+    project.replace(
+        "ccpm.toml",
+        "sources = [\"source\"]",
+        "sources = [\"source\"]\nincludes = [\"include\"]",
+    );
+    project.build().unwrap();
+
+    assert_eq!(application_objects(&project), [both.clone(), both]);
+}
+
+/// The objects of one package.
+fn objects_of(project: &Project, package: &str) -> impl Iterator<Item = std::path::PathBuf> {
+    fs::read_dir(project.output(&format!("obj/{package}")))
+        .unwrap()
+        .map(|object| object.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "o"))
+}
+
+/// Mark the objects of these packages, which only compiling them again removes.
+fn mark_objects(project: &Project, packages: &[&str]) {
+    for package in packages {
+        for object in objects_of(project, package) {
+            fs::write(object, "untouched").unwrap();
+        }
+    }
+}
+
+/// The packages among these with an object compiled again since it was marked.
+fn compiled_again<'a>(project: &Project, packages: &[&'a str]) -> Vec<&'a str> {
+    packages
+        .iter()
+        .copied()
+        .filter(|package| {
+            objects_of(project, package)
+                .any(|object| fs::read_to_string(object).unwrap() != "untouched")
+        })
+        .collect()
+}
+
+#[test]
+fn a_feature_of_a_dependency_compiles_again_those_that_read_its_headers_and_no_other() {
+    let project = Project::new();
+    project.application(
+        "user = { path = \"user\" }\nother = { path = \"other\" }\nshape = { path = \"shape\" }\n\
+         bare = { path = \"bare\" }\n",
+    );
+    project.library(
+        "user",
+        "\n[dependencies]\nshape = { path = \"../shape\" }\n",
+    );
+    project.library("other", "");
+    project.library("shape", "\n[features]\nwide = []\n");
+    project.library("bare", "\n[features]\nwide = []\n");
+    project.replace("bare/ccpm.toml", "includes = [\"include\"]\n", "");
+    let all = ["demoapp", "user", "other", "shape", "bare"];
+    project.build().unwrap();
+
+    mark_objects(&project, &all);
+    project.ask(&["shape/wide"]);
+    project.build().unwrap();
+
+    assert_eq!(compiled_again(&project, &all), ["demoapp", "user", "shape"]);
+
+    mark_objects(&project, &all);
+    project.ask(&["shape/wide", "bare/wide"]);
+    project.build().unwrap();
+
+    // Nothing reads a header of a package that exports none.
+    assert_eq!(compiled_again(&project, &all), ["bare"]);
+}

@@ -1,11 +1,11 @@
 //! Turning the packages of a build into the steps of its graph.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::{AppMetadata, CompileLanguage, CompileUnit, LinkSpec, PackageRequest};
-use ccpm_core::{Profile, feature_define};
+use ccpm_core::{Profile, feature_define, package_feature_define};
 use ccpm_manifest::{BuildConfig, Dependency, MergeMode, Package, PathDependency};
 use ccpm_workspace::LoadedPackage;
 
@@ -44,6 +44,8 @@ struct MergedLibrary {
     name: String,
     /// The library's own exports, then those of the packages it depends on.
     include_dirs: Vec<PathBuf>,
+    /// The packages whose headers those directories give.
+    headers: BTreeSet<String>,
     sources: Vec<SourceFile>,
 }
 
@@ -123,6 +125,7 @@ impl<'a> Planner<'a> {
             &mut self.spellings,
         )?;
         let exported = dependencies.include_dirs();
+        let exporters = dependencies.exporters();
         let libraries = self.add_libraries(&dependencies)?;
         let own_dirs: Vec<PathBuf> = package
             .build
@@ -135,7 +138,7 @@ impl<'a> Planner<'a> {
         let sources = discover_app_sources(&package.build, root)?;
         // Include order: the application's own, then the libraries' exports, then the system's.
         let include_dirs = [own_dirs.as_slice(), &exported, &system_dirs].concat();
-        let defines = self.defines_of(&package.name, &package.build);
+        let defines = self.defines_of(&package.name, &package.build, &exporters);
         let mut objects = self.add_compiles(
             &package.name,
             &package.build,
@@ -145,10 +148,14 @@ impl<'a> Planner<'a> {
         )?;
         let mut link_with_cxx = libraries.needs_cxx_link || holds_cxx(&sources);
         // A merged library takes the application's settings and searches its own headers first.
-        // The features its sources see are its own.
+        // It reads the application's headers too, when the application has a directory of them.
         for library in libraries.merged {
             let include_dirs = [library.include_dirs.as_slice(), &own_dirs, &system_dirs].concat();
-            let defines = self.defines_of(&library.name, &package.build);
+            let mut headers: BTreeSet<&str> = library.headers.iter().map(String::as_str).collect();
+            if !own_dirs.is_empty() {
+                headers.insert(&package.name);
+            }
+            let defines = self.defines_of(&library.name, &package.build, &headers);
             objects.extend(self.add_compiles(
                 &package.name,
                 &package.build,
@@ -200,6 +207,11 @@ impl<'a> Planner<'a> {
                 libraries.merged.push(MergedLibrary {
                     name: dependency.package.name.clone(),
                     include_dirs: dependencies.include_dirs_for(index),
+                    headers: dependencies
+                        .exporters_for(index)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
                     sources: collect_sources(&library.sources, &dependency.directory)?,
                 });
             }
@@ -218,7 +230,8 @@ impl<'a> Planner<'a> {
             // The consumer's own include directories stay private to the consumer.
             let mut include_dirs = dependencies.include_dirs_for(index);
             include_dirs.extend(self.settings.toolchain.system_include_dirs());
-            let defines = self.defines_of(&package.name, &package.build);
+            let headers = dependencies.exporters_for(index);
+            let defines = self.defines_of(&package.name, &package.build, &headers);
             let objects = self.add_compiles(
                 &package.name,
                 &package.build,
@@ -242,16 +255,27 @@ impl<'a> Planner<'a> {
 
     /// The defines of the sources of `package`, compiled with the settings `build`.
     ///
-    /// The toolchain's and the build's, the target's and backend's, then one for each active feature.
-    fn defines_of(&self, package: &str, build: &BuildConfig) -> Vec<String> {
+    /// `headers` names the packages whose headers those sources can include.
+    /// The toolchain's and the build's come first, then the target's and the backend's.
+    /// Each active feature of `package` follows, under its name alone.
+    /// Each active feature of `package` and of `headers` follows, under the names of both,
+    /// so a header reads the same in every source that includes it.
+    fn defines_of(
+        &self,
+        package: &str,
+        build: &BuildConfig,
+        headers: &BTreeSet<&str>,
+    ) -> Vec<String> {
+        let features = self.settings.features;
         let mut defines = flags::all_defines(build, self.settings.toolchain);
         defines.extend(self.target_backend_defines.iter().cloned());
-        defines.extend(
-            self.settings
-                .features
-                .features_of(package)
-                .map(feature_define),
-        );
+        defines.extend(features.features_of(package).map(feature_define));
+        let mut named = headers.clone();
+        named.insert(package);
+        for name in named {
+            let active = features.features_of(name);
+            defines.extend(active.map(|feature| package_feature_define(name, feature)));
+        }
         defines
     }
 

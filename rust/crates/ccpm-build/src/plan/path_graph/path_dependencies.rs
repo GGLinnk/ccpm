@@ -52,6 +52,11 @@ impl PathDependencies {
         self.exports_of(0..self.packages.len())
     }
 
+    /// The names of the packages whose headers [`PathDependencies::include_dirs`] gives.
+    pub(in crate::plan) fn exporters(&self) -> BTreeSet<&str> {
+        self.exporters_of(0..self.packages.len())
+    }
+
     /// The include directories one package compiles against among the libraries.
     ///
     /// Its own come first, then those of the packages it depends on, transitively.
@@ -60,6 +65,12 @@ impl PathDependencies {
     pub(in crate::plan) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
         self.exports_of(std::iter::once(index).chain(reached))
+    }
+
+    /// The names of the packages whose headers [`PathDependencies::include_dirs_for`] gives.
+    pub(in crate::plan) fn exporters_for(&self, index: usize) -> BTreeSet<&str> {
+        let reached = self.reached_from(index);
+        self.exporters_of(std::iter::once(index).chain(reached))
     }
 
     /// Indices of every package one package depends on, transitively.
@@ -77,6 +88,20 @@ impl PathDependencies {
             }
         }
         reached
+    }
+
+    /// The names of the packages at `order` that export a directory of headers.
+    fn exporters_of(&self, order: impl Iterator<Item = usize>) -> BTreeSet<&str> {
+        order
+            .map(|index| &self.packages[index])
+            .filter(|package| {
+                package
+                    .library
+                    .as_ref()
+                    .is_some_and(|library| !library.includes.is_empty())
+            })
+            .map(|package| package.package.name.as_str())
+            .collect()
     }
 
     /// The include directories exported by the packages at `order`, without repeats.
