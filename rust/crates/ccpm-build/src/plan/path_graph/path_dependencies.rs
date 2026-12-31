@@ -2,16 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use ccpm_core::Target;
 use ccpm_manifest::{Dependency, Manifest};
 use ccpm_workspace::MANIFEST_FILE_NAME;
 
-use crate::dependencies::path_graph::PathPackage;
 use crate::error::{Error, Result};
+use crate::plan::path_graph::PathPackage;
 
 /// The path dependencies of a consumer, transitively.
-pub(in crate::dependencies) struct PathDependencies {
+pub(in crate::plan) struct PathDependencies {
     /// Each package once, in the order the walk first reaches it.
     pub packages: Vec<PathPackage>,
     /// Indices into `packages`, each before the indices of the packages it depends on.
@@ -20,7 +21,7 @@ pub(in crate::dependencies) struct PathDependencies {
 
 impl PathDependencies {
     /// Every path dependency of `manifest`, transitively, each package name once.
-    pub(in crate::dependencies) fn walk(
+    pub(in crate::plan) fn walk(
         manifest: &Manifest,
         manifest_dir: &Path,
         target: &Target,
@@ -41,14 +42,14 @@ impl PathDependencies {
     }
 
     /// The include directories every library exports, in walk order.
-    pub(in crate::dependencies) fn include_dirs(&self) -> Vec<PathBuf> {
+    pub(in crate::plan) fn include_dirs(&self) -> Vec<PathBuf> {
         self.exports_of(0..self.packages.len())
     }
 
     /// The include directories every library exports, ordered for compiling one package.
     ///
     /// The package's own come first, then those of its dependencies, then the others.
-    pub(in crate::dependencies) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
+    pub(in crate::plan) fn include_dirs_for(&self, index: usize) -> Vec<PathBuf> {
         let reached = self.reached_from(index);
         let others =
             (0..self.packages.len()).filter(|other| *other != index && !reached.contains(other));
@@ -110,11 +111,11 @@ impl PathWalk<'_> {
             let Dependency::Path(path_dependency) = dependency else {
                 continue;
             };
-            let directory = manifest_dir.join(&path_dependency.path);
-            let dependency_manifest = Manifest::from_path(directory.join(MANIFEST_FILE_NAME))?;
+            let declared = manifest_dir.join(&path_dependency.path);
+            let dependency_manifest = Manifest::from_path(declared.join(MANIFEST_FILE_NAME))?;
             let package = dependency_manifest.package.clone().ok_or_else(|| {
                 Error::DependencyNotAPackage {
-                    path: directory.clone(),
+                    path: declared.clone(),
                 }
             })?;
             // Resolution allows one directory per name, so a walked name is this package.
@@ -122,6 +123,11 @@ impl PathWalk<'_> {
                 direct.push(index);
                 continue;
             }
+            // One spelling for each directory, so every consumer plans the same steps.
+            let directory = one_spelling(&declared).map_err(|source| Error::Io {
+                path: declared,
+                source,
+            })?;
             let index = self.packages.len();
             self.visited.insert(package.name.clone(), index);
             self.packages.push(PathPackage {
@@ -135,6 +141,18 @@ impl PathWalk<'_> {
             direct.push(index);
         }
         Ok(direct)
+    }
+}
+
+/// The spelling of an existing directory that holds no `..`.
+///
+/// Windows resolves `..` by the text of a path, and keeps the drive letter that way.
+/// Other systems resolve it through the links it crosses.
+fn one_spelling(directory: &Path) -> io::Result<PathBuf> {
+    if cfg!(windows) {
+        std::path::absolute(directory)
+    } else {
+        fs::canonicalize(directory)
     }
 }
 

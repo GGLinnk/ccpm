@@ -49,11 +49,28 @@ pub enum Error {
         cause: Box<Error>,
     },
 
-    /// Several source files failed to compile.
-    #[error("{} source files failed to compile:{}", .failures.len(), listed(.failures))]
-    UnitsFailed {
-        /// One failure for each source file.
+    /// A step of the build other than a compile failed.
+    #[error("{output} could not be made")]
+    StepFailed {
+        /// The file the step was making.
+        output: PathBuf,
+        /// What the step failed on.
+        #[source]
+        cause: Box<Error>,
+    },
+
+    /// Several steps of the build failed.
+    #[error("{} build steps failed:{}", .failures.len(), listed(.failures))]
+    StepsFailed {
+        /// One failure for each step.
         failures: Vec<Error>,
+    },
+
+    /// Two different steps of a build would make one file.
+    #[error("two different build steps would make {output}")]
+    ConflictingOutput {
+        /// The file both steps would make.
+        output: PathBuf,
     },
 
     /// Dependency resolution failed.
@@ -72,10 +89,10 @@ pub enum Error {
 /// Result alias for fallible ccpm-build operations.
 pub type Result<T> = core::result::Result<T, Error>;
 
-/// Fail with every unit that did not compile, if any.
-pub(crate) fn reject_failed_units(mut failures: Vec<Error>) -> Result<()> {
+/// Fail with every step of a build that failed, if any.
+pub(crate) fn reject_failed_steps(mut failures: Vec<Error>) -> Result<()> {
     if failures.len() > 1 {
-        return Err(Error::UnitsFailed { failures });
+        return Err(Error::StepsFailed { failures });
     }
     failures.pop().map_or(Ok(()), Err)
 }

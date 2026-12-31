@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use ccpm_manifest::{Library, Package};
 
 /// A package reached from the consumer through path dependencies.
-pub(in crate::dependencies) struct PathPackage {
+pub(in crate::plan) struct PathPackage {
     /// The package's `[package]` table.
     pub package: Package,
     /// The directory holding the package's manifest.

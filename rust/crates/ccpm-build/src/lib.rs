@@ -1,16 +1,15 @@
 //! Backend-agnostic build-graph orchestration.
 //!
-//! The orchestrator resolves dependencies, builds the libraries, compiles, links and packages.
-//! Compiles run in parallel and skip what is up to date.
-//! Every compile, archive, link and packaging step is delegated to a backend trait object.
+//! The orchestrator resolves dependencies, plans the build as a graph of steps, runs it and packages.
+//! Steps that do not need each other run in parallel, and up-to-date ones are skipped.
+//! Every compile, embed, archive, link and packaging step is delegated to a backend trait object.
 
-mod compile;
-mod dependencies;
+mod digest;
 mod error;
-mod fingerprint;
-mod layout;
+mod execute;
 mod orchestrate;
+mod plan;
 
 pub use error::{Error, Result};
-pub use layout::BuildLayout;
 pub use orchestrate::{BuildReport, BuildRequest, build};
+pub use plan::BuildLayout;

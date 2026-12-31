@@ -4,5 +4,5 @@
 #[path = "error.rs"]
 mod crate_error;
 
-pub(crate) use crate_error::reject_failed_units;
+pub(crate) use crate_error::reject_failed_steps;
 pub use crate_error::{Error, Result};

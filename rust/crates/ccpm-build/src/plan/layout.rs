@@ -1,12 +1,10 @@
 //! Output directory layout of a build.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_core::{Profile, Target};
 
-use crate::error::{Error, Result};
-use crate::fingerprint::digest;
+use crate::digest::digest;
 
 /// The filesystem layout of a build's output directory,
 /// `<package>/target/<target>/<profile>`.
@@ -47,42 +45,25 @@ impl BuildLayout {
         self.deps_dir().join(format!("lib{package_name}.a"))
     }
 
-    /// The directory holding the objects of one static library dependency.
-    pub(crate) fn dependency_object_dir(&self, package_name: &str) -> PathBuf {
+    /// The directory holding the objects of one package.
+    fn package_object_dir(&self, package_name: &str) -> PathBuf {
         self.object_dir().join(package_name)
     }
 
-    /// The object-file path of a source file among the application's objects.
-    pub fn object_for(&self, source: &Path) -> PathBuf {
-        object_path(&self.object_dir(), source)
+    /// The object-file path of a source or data file among the objects of one package.
+    ///
+    /// The name is that of the file, then a digest of its whole path.
+    /// The digest tells apart the files of one name, whatever their directories.
+    pub fn object_for(&self, package_name: &str, input: &Path) -> PathBuf {
+        let file_name = input.file_name().unwrap_or_default().to_string_lossy();
+        self.package_object_dir(package_name)
+            .join(format!("{file_name}-{:016x}.o", digest(input)))
     }
 
     /// The linked ELF path for a package.
     pub fn elf(&self, package_name: &str) -> PathBuf {
         self.profile_dir.join(format!("{package_name}.elf"))
     }
-
-    /// The path of the record of the last link's inputs.
-    pub fn fingerprint(&self) -> PathBuf {
-        self.profile_dir.join("fingerprint")
-    }
-}
-
-/// The object-file path of a source file within one object directory.
-///
-/// The name is that of the source file, then a digest of its whole path.
-/// The digest tells apart the files of one name, whatever their directories.
-pub(crate) fn object_path(object_dir: &Path, source: &Path) -> PathBuf {
-    let file_name = source.file_name().unwrap_or_default().to_string_lossy();
-    object_dir.join(format!("{file_name}-{:016x}.o", digest(source)))
-}
-
-/// Create a directory and every missing parent.
-pub(crate) fn create_dir(path: &Path) -> Result<()> {
-    fs::create_dir_all(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
 }
 
 #[cfg(test)]
@@ -113,7 +94,7 @@ mod tests {
         );
         assert!(
             layout
-                .dependency_object_dir("alpha")
+                .package_object_dir("alpha")
                 .ends_with("target/switch/dev/obj/alpha")
         );
     }
@@ -125,12 +106,14 @@ mod tests {
             &Target::new("switch").unwrap(),
             Profile::Dev,
         );
-        let one = layout.object_for(Path::new("source/main.cpp"));
-        let two = layout.object_for(Path::new("libs/displaylib/source/main.cpp"));
+        let object = |source: &str| layout.object_for("app", Path::new(source));
+        let one = object("source/main.cpp");
+        let two = object("libs/displaylib/source/main.cpp");
         assert_ne!(one, two);
+        assert_ne!(object("source/a_b.cpp"), object("source/a/b.cpp"));
         assert_ne!(
-            layout.object_for(Path::new("source/a_b.cpp")),
-            layout.object_for(Path::new("source/a/b.cpp")),
+            one,
+            layout.object_for("other", Path::new("source/main.cpp"))
         );
         let name = one.file_name().unwrap().to_string_lossy();
         assert!(
