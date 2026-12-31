@@ -1,6 +1,7 @@
 //! Incremental-build staleness checks.
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::iter::repeat_n;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -81,6 +82,22 @@ pub(crate) fn write(path: &Path, record: &str) -> Result<()> {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// A digest of a value, to tell a changed one from the recorded one.
+pub(crate) fn digest(value: &(impl Hash + ?Sized)) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The digest of the content of a file.
+pub(crate) fn content_digest(path: &Path) -> Result<u64> {
+    let content = fs::read(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    Ok(digest(&content))
 }
 
 /// Whether a unit must be compiled.

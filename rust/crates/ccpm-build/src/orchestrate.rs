@@ -127,8 +127,9 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
 
     // Embed raw data files and collect every object to link.
     let build_backend = request.backends.build();
+    let data_objects = embed_data(&package.build, app_dir, &layout, build_backend)?;
     let mut objects: Vec<PathBuf> = app.objects.clone();
-    objects.extend(embed_data(&package.build, app_dir, &layout, build_backend)?);
+    objects.extend(data_objects.iter().cloned());
 
     let elf = layout.elf(&package.name);
     let link_with_cxx = library_build.needs_cxx_link
@@ -159,9 +160,13 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         link_with_cxx,
     };
 
-    // Data objects are rewritten by every build, so their timestamps are not compared.
+    // Every build rewrites the data objects, so the record holds their content, not their time.
     let link_files: Vec<PathBuf> = app.objects.iter().chain(&spec.archives).cloned().collect();
-    let link_record = format!("{objects:?}\n{spec:?}");
+    let data_digests = data_objects
+        .iter()
+        .map(|object| fingerprint::content_digest(object))
+        .collect::<Result<Vec<u64>>>()?;
+    let link_record = format!("{objects:?}\n{data_digests:?}\n{spec:?}");
     let record_path = layout.fingerprint();
     if compiled > 0
         || library_build.archives_rebuilt
