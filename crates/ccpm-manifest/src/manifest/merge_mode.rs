@@ -14,3 +14,15 @@ pub enum MergeMode {
     /// rather than linking a separate archive.
     Source,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::Manifest;
+
+    #[test]
+    fn a_library_without_a_merge_setting_is_static() {
+        let manifest = Manifest::from_toml_str("[lib]\nsources = [\"source\"]\n").unwrap();
+        assert_eq!(manifest.lib.unwrap().merge, MergeMode::Static);
+    }
+}
