@@ -179,6 +179,14 @@ fn a_package_takes_the_union_of_what_its_users_ask() {
 }
 
 #[test]
+fn a_dependency_every_user_declares_without_default_features_takes_none() {
+    let tree = Tree::new("[dependencies]\nlog = { path = \"log\", default-features = false }\n")
+        .library("log", "[features]\ndefault = [\"std\"]\nstd = []\n");
+
+    assert!(features(&tree.asked(""), "log").is_empty());
+}
+
+#[test]
 fn an_optional_dependency_is_locked_and_built_only_when_a_feature_turns_it_on() {
     let tree = Tree::new(
         "[dependencies]\ncurl = { optional = true }\nzlib = {}\n\
