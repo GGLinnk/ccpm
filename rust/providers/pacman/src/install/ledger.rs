@@ -5,7 +5,7 @@ use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 
 use crate::error::{Error, Result};
-use crate::install::record::InstalledPackage;
+use crate::install::InstalledPackage;
 use crate::prefix::InstallPrefix;
 
 /// The installed-package database kept inside an install prefix.

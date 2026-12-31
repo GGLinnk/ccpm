@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::db::SyncDb;
 use crate::error::{Error, Result};
 use crate::resolve::request::ResolveRequest;
-use crate::resolve::resolved::{ResolutionPlan, ResolvedPackage};
+use crate::resolve::{ResolutionPlan, ResolvedPackage};
 
 /// Resolve a request against `db` into a dependency-ordered plan.
 ///
