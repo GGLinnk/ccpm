@@ -34,7 +34,7 @@ fn report_diagnostics(stderr: &[u8], tool: &str) {
     let diagnostics = String::from_utf8_lossy(stderr);
     let diagnostics = diagnostics.trim_end();
     if !diagnostics.is_empty() {
-        tracing::warn!(tool, "the tool succeeded and reported:\n{diagnostics}");
+        tracing::warn!("{tool} succeeded and reported:\n{diagnostics}");
     }
 }
 
