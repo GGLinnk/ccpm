@@ -28,13 +28,18 @@ pub enum InheritanceError {
         root_entry: String,
     },
 
-    /// An inherited entry holds something else than `workspace = true`.
-    #[error("{manifest}: `{entry}` takes `workspace = true` and nothing else")]
+    /// An inherited entry holds something it may not beside `workspace = true`.
+    #[error("{manifest}: `{entry}` takes `workspace = true` and {beside}")]
     Malformed {
         /// The manifest that inherits.
         manifest: PathBuf,
         /// The entry.
         entry: String,
+        /// What the entry may hold beside the marker, as the end of the sentence.
+        beside: &'static str,
+        /// Why the entry does not read, none when it reads and sets `workspace` to false.
+        #[source]
+        source: Option<Box<toml::de::Error>>,
     },
 
     /// `package.workspace` names a directory holding no manifest.

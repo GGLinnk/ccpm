@@ -2,6 +2,7 @@
 
 mod enclosing_workspace;
 mod error;
+mod member_entry;
 mod read_manifest;
 mod rebase;
 mod substitute;

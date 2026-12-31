@@ -244,3 +244,70 @@ fn a_package_outside_the_root_names_its_workspace() {
         "{error:?}"
     );
 }
+
+#[test]
+fn a_member_says_beside_the_marker_how_it_depends() {
+    let (_root, path) = workspace(
+        "apps/one",
+        &member(
+            "version = \"0.1.0\"\n\n[dependencies]\n\
+             shared = { workspace = true, optional = true, default-features = false }\n\
+             switch-glm = { workspace = true, features = [\"simd\"] }\n",
+        ),
+    );
+
+    let manifest = Manifest::from_path(&path).unwrap();
+
+    let shared = &manifest.dependencies["shared"];
+    assert_eq!(declared_path(shared), "../../libs/shared");
+    assert!(shared.is_optional());
+    assert!(!shared.uses_default_features());
+    let glm = &manifest.dependencies["switch-glm"];
+    assert_eq!(glm.version(), Some(">=0.9"));
+    assert_eq!(glm.features(), ["simd"]);
+    assert!(!glm.is_optional());
+    assert!(glm.uses_default_features());
+}
+
+#[test]
+fn a_member_adds_to_the_features_of_the_root_and_overrides_its_default_features() {
+    let root = TempDir::new().unwrap();
+    write(
+        root.path(),
+        "[workspace]\nmembers = [\"quiet\", \"loud\"]\n\n[workspace.dependencies]\n\
+         net = { path = \"net\", features = [\"tls\"], default-features = false }\n",
+    );
+    let depending = |directory: &str, keys: &str| {
+        let manifest = member(&format!(
+            "version = \"0.1.0\"\n\n[dependencies]\nnet = {{ workspace = true{keys} }}\n"
+        ));
+        let path = write(&root.path().join(directory), &manifest);
+        Manifest::from_path(&path).unwrap().dependencies["net"].clone()
+    };
+
+    let quiet = depending("quiet", "");
+    let loud = depending("loud", ", features = [\"http2\"], default-features = true");
+
+    assert_eq!(quiet.features(), ["tls"]);
+    assert!(!quiet.uses_default_features());
+    assert_eq!(loud.features(), ["tls", "http2"]);
+    assert!(loud.uses_default_features());
+}
+
+#[test]
+fn a_key_beside_the_marker_that_does_not_read_is_refused_with_why() {
+    let (_root, path) = workspace(
+        "apps/one",
+        &member(
+            "version = \"0.1.0\"\n[dependencies]\nshared = { workspace = true, optional = 1 }\n",
+        ),
+    );
+
+    let (error, _) = refusal(&path);
+
+    assert!(
+        matches!(&error, InheritanceError::Malformed { entry, source: Some(_), .. }
+            if entry == "dependencies.shared"),
+        "{error:?}"
+    );
+}

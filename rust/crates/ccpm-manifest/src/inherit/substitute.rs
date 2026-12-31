@@ -5,6 +5,7 @@ use std::path::Path;
 use toml::{Table, Value};
 
 use crate::error::{Error, Result};
+use crate::inherit::member_entry::MemberEntry;
 use crate::inherit::rebase::rebased_dependency;
 use crate::inherit::{EnclosingWorkspace, InheritanceError};
 
@@ -13,6 +14,12 @@ const MARKER: &str = "workspace";
 
 /// The `[package]` fields a workspace root can give.
 const PACKAGE_FIELDS: [&str; 3] = ["version", "authors", "description"];
+
+/// What a `[package]` field takes beside the marker.
+const BESIDE_A_FIELD: &str = "nothing else";
+
+/// What a dependency takes beside the marker.
+const BESIDE_A_DEPENDENCY: &str = "beside it `optional`, `features` and `default-features` alone";
 
 /// The first entry of a manifest that asks for its workspace's value.
 pub(super) fn first_inherited(manifest: &Table) -> Option<String> {
@@ -62,14 +69,15 @@ pub(super) fn substitute(
     for (prefix, table) in dependency_tables_mut(manifest) {
         for (name, value) in table.iter_mut().filter(|(_, value)| is_marked(value)) {
             let entry = format!("{prefix}.{name}");
-            check_marker(value, manifest_path, &entry)?;
+            let member = member_entry(value, manifest_path, &entry)?;
             let shared = enclosing
                 .workspace
                 .dependencies
                 .get(name)
                 .ok_or_else(|| missing(&entry, format!("workspace.dependencies.{name}")))?;
             let shared = rebased_dependency(shared, &enclosing.root, directory);
-            *value = Value::try_from(shared).map_err(|source| Error::Serialize { source })?;
+            let declared = member.applied_to(shared);
+            *value = Value::try_from(declared).map_err(|source| Error::Serialize { source })?;
         }
     }
     Ok(())
@@ -91,8 +99,28 @@ fn check_marker(value: &Value, manifest_path: &Path, entry: &str) -> Result<()> 
     Err(InheritanceError::Malformed {
         manifest: manifest_path.to_path_buf(),
         entry: entry.to_owned(),
+        beside: BESIDE_A_FIELD,
+        source: None,
     }
     .into())
+}
+
+/// What a marked dependency holds, refusing anything a member may not say beside the marker.
+fn member_entry(value: &Value, manifest_path: &Path, entry: &str) -> Result<MemberEntry> {
+    let malformed = |source| InheritanceError::Malformed {
+        manifest: manifest_path.to_path_buf(),
+        entry: entry.to_owned(),
+        beside: BESIDE_A_DEPENDENCY,
+        source,
+    };
+    let member: MemberEntry = value
+        .clone()
+        .try_into()
+        .map_err(|source| malformed(Some(Box::new(source))))?;
+    if !member.workspace {
+        return Err(malformed(None).into());
+    }
+    Ok(member)
 }
 
 /// The value the root's `[workspace.package]` gives a field, if it declares it.
