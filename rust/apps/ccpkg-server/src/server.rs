@@ -235,6 +235,10 @@ fn handle_manual_refresh(mirror: &MirrorService) -> Response<Body> {
     match mirror.request_manual() {
         ManualOutcome::Scheduled => status(202, "mirror refresh scheduled"),
         ManualOutcome::AlreadyRunning => status(409, "a mirror refresh is already in progress"),
+        ManualOutcome::WorkerStopped => {
+            tracing::error!("the mirror worker has stopped");
+            status(503, "the mirror refresh is unavailable")
+        }
         ManualOutcome::TooSoon { retry_after } => {
             let minutes = retry_after.as_secs().div_ceil(60);
             status(

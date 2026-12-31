@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::error::{Error, Result};
 use crate::mirror;
 use crate::storage::Storage;
 
@@ -52,6 +53,8 @@ pub enum ManualOutcome {
     Scheduled,
     /// A refresh is already running.
     AlreadyRunning,
+    /// The worker has stopped, so no refresh will run.
+    WorkerStopped,
     /// The hourly cooldown has not elapsed yet.
     TooSoon {
         /// How long until a manual refresh is allowed again.
@@ -65,7 +68,11 @@ impl MirrorService {
     /// The worker refreshes a week after the last recorded success (persisted
     /// across restarts in `mirror-last-run`), and immediately on the first run
     /// of a registry that has never mirrored.
-    pub fn start(storage: Storage, data: &Path, manual_enabled: bool) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MirrorWorker`] when the worker's thread cannot be started.
+    pub fn start(storage: Storage, data: &Path, manual_enabled: bool) -> Result<Self> {
         let scratch = data.join(".mirror-scratch");
         let state_file = data.join("mirror-last-run");
         let state = Arc::new(Mutex::new(MirrorState {
@@ -79,12 +86,12 @@ impl MirrorService {
         thread::Builder::new()
             .name("ccpkg-mirror".to_owned())
             .spawn(move || worker(storage, scratch, state_file, worker_state, signals))
-            .expect("spawning the mirror worker thread");
-        MirrorService {
+            .map_err(Error::MirrorWorker)?;
+        Ok(MirrorService {
             state,
             trigger,
             manual_enabled,
-        }
+        })
     }
 
     /// Whether the manual-refresh endpoint is enabled.
@@ -107,11 +114,11 @@ impl MirrorService {
                 };
             }
         }
+        // The worker drops its end of the channel only by stopping.
+        if self.trigger.send(()).is_err() {
+            return ManualOutcome::WorkerStopped;
+        }
         state.last_manual = Some(now);
-        drop(state);
-        // The worker lives for the whole process; a send error only means it
-        // is gone, in which case there is nothing left to schedule.
-        let _ = self.trigger.send(());
         ManualOutcome::Scheduled
     }
 }
@@ -251,6 +258,24 @@ mod tests {
         let wait = next_wait(now, None, Some(attempt));
         assert!(wait > Duration::ZERO);
         assert!(wait <= RETRY_BACKOFF);
+    }
+
+    #[test]
+    fn a_manual_refresh_without_a_worker_is_not_reported_as_scheduled() {
+        let (trigger, signals) = mpsc::channel();
+        drop(signals);
+        let service = MirrorService {
+            state: Arc::new(Mutex::new(MirrorState {
+                last_completed: None,
+                last_attempt: None,
+                last_manual: None,
+                running: false,
+            })),
+            trigger,
+            manual_enabled: true,
+        };
+
+        assert!(!matches!(service.request_manual(), ManualOutcome::Scheduled));
     }
 
     #[test]

@@ -28,6 +28,10 @@ pub enum Error {
         source: serde_json::Error,
     },
 
+    /// The thread refreshing the mirror could not be started.
+    #[error("starting the mirror worker")]
+    MirrorWorker(#[source] std::io::Error),
+
     /// A response could not be written as JSON.
     #[error("serializing a response")]
     Serialize(#[source] serde_json::Error),

@@ -80,7 +80,7 @@ fn main() -> Result<()> {
             let storage = storage::Storage::open(&data).context("opening the registry storage")?;
             let tokens = auth::Tokens::load(&data.join("tokens")).context("loading API tokens")?;
             let mirror =
-                schedule::MirrorService::start(storage.clone(), &data, allow_manual_refresh);
+                schedule::MirrorService::start(storage.clone(), &data, allow_manual_refresh)?;
             let publish_limit = ByteLimit::new(max_publish_bytes);
             server::serve(&addr, storage, tokens, mirror, publish_limit)?;
             Ok(())

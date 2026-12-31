@@ -2,7 +2,7 @@
 
 mod support;
 
-use support::{Registry, TOKEN};
+use support::{Registry, TOKEN, serve_to_exit};
 
 /// A publish envelope carrying a small archive.
 fn envelope(name: &str, version: &str) -> Vec<u8> {
@@ -86,4 +86,14 @@ fn a_name_the_index_cannot_hold_is_refused_and_the_server_keeps_serving() {
     let (status, body) = registry.publish(&envelope("aébc", "1.0.0"));
     assert_eq!(registry.get("/health").0, 200);
     assert_eq!(status, 400, "{body}");
+}
+
+#[test]
+fn a_mirror_worker_that_cannot_start_ends_the_server_with_an_error() {
+    // No host reserves a stack of half the address space, so starting any thread fails.
+    let unobtainable = (usize::MAX / 2 + 1).to_string();
+    let (succeeded, stderr) = serve_to_exit(&[("RUST_MIN_STACK", &unobtainable)]);
+    assert!(!succeeded, "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert!(stderr.contains("starting the mirror worker"), "{stderr}");
 }
