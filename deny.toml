@@ -1,0 +1,5 @@
+[advisories]
+ignore = [
+    # `paste` is unmaintained and has no vulnerability; it is a build-time macro of rustls-rustcrypto.
+    { id = "RUSTSEC-2024-0436", reason = "build-time only, no fixed release, no vulnerability" },
+]
