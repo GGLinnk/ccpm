@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import { MAX_REPOSITORY_ADDRESS_LENGTH } from './payload/limits.js';
-import { boundedText } from './payload/text.js';
+import { MAX_REPOSITORY_ADDRESS_LENGTH } from '../payload/limits.js';
+import { boundedText } from '../payload/text.js';
 
 /** Protocols of an address a page may link to. */
 const WEB_PROTOCOLS = ['http:', 'https:'];

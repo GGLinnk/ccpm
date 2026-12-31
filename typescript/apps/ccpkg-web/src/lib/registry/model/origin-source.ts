@@ -1,7 +1,7 @@
 import * as v from 'valibot';
-import { MAX_REVISION_LENGTH } from './payload/limits.js';
-import { readOptionalPart, type LeaveOut } from './payload/read-part.js';
-import { boundedText } from './payload/text.js';
+import { MAX_REVISION_LENGTH } from '../payload/limits.js';
+import { readOptionalPart, type LeaveOut } from '../payload/read-part.js';
+import { boundedText } from '../payload/text.js';
 import { repositoryAddressSchema } from './repository-address.js';
 
 /** Upstream coordinates carried by rebuilt packages when the registry knows them. */

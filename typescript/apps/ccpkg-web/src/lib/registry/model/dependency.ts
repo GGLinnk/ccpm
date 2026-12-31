@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import { MAX_PACKAGE_NAME_LENGTH, MAX_REQUIREMENT_LENGTH } from './payload/limits.js';
-import { boundedText } from './payload/text.js';
+import { MAX_PACKAGE_NAME_LENGTH, MAX_REQUIREMENT_LENGTH } from '../payload/limits.js';
+import { boundedText } from '../payload/text.js';
 
 /** A dependency as the registry sends it. */
 export const dependencySchema = v.object({

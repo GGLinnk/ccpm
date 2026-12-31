@@ -1,6 +1,6 @@
 import { originSchema, type Origin } from './origin.js';
 import { readOriginSource, type OriginSource } from './origin-source.js';
-import { readOptionalPart, type LeaveOut } from './payload/read-part.js';
+import { readOptionalPart, type LeaveOut } from '../payload/read-part.js';
 
 /** Where a package version comes from, as far as the registry says and the frontend knows it. */
 export interface Provenance {

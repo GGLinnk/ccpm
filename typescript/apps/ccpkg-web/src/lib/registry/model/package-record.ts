@@ -5,9 +5,9 @@ import {
 	MAX_LINKER_NAME_LENGTH,
 	MAX_PACKAGE_NAME_LENGTH,
 	MAX_VERSION_LENGTH
-} from './payload/limits.js';
-import { readPart, type LeaveOut } from './payload/read-part.js';
-import { boundedText } from './payload/text.js';
+} from '../payload/limits.js';
+import { readPart, type LeaveOut } from '../payload/read-part.js';
+import { boundedText } from '../payload/text.js';
 import { readProvenance, type Provenance } from './provenance.js';
 
 /** One newline-delimited record from the sparse index. */

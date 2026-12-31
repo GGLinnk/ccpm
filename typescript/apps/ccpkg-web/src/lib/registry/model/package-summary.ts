@@ -1,7 +1,7 @@
 import * as v from 'valibot';
-import { MAX_PACKAGE_NAME_LENGTH } from './payload/limits.js';
-import { readPart, type LeaveOut } from './payload/read-part.js';
-import { boundedText } from './payload/text.js';
+import { MAX_PACKAGE_NAME_LENGTH } from '../payload/limits.js';
+import { readPart, type LeaveOut } from '../payload/read-part.js';
+import { boundedText } from '../payload/text.js';
 import { readProvenance, type Provenance } from './provenance.js';
 
 /** Compact entry of the package list, carrying the latest version's origin when known. */
