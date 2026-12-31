@@ -14,10 +14,10 @@ workspace = true
 ccpm-core.workspace = true
 pathdiff.workspace = true
 serde.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tempfile.workspace = true

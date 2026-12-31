@@ -60,3 +60,25 @@ fn a_file_that_does_not_parse_is_named() {
         "{result:?}",
     );
 }
+
+#[test]
+fn a_write_puts_a_whole_new_file_in_place_of_the_old_one() {
+    let before = "version = 1\n# the file before\n";
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("ccpm.lock");
+    fs::write(&path, before).unwrap();
+    // A second name of the old file shows whether it was rewritten in place.
+    let old = directory.path().join("old");
+    fs::hard_link(&path, &old).unwrap();
+
+    Lockfile::default().write_to_path(&path).unwrap();
+
+    assert_eq!(fs::read_to_string(&old).unwrap(), before);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "version = 1\n");
+    let mut names: Vec<_> = fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["ccpm.lock", "old"]);
+}
