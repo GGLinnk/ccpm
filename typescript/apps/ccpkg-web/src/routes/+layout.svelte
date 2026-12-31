@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { Icon } from '@steeze-ui/svelte-icon';
 	import { MagnifyingGlass } from '@steeze-ui/heroicons';
+	import { probeRegistry } from '#lib/registry/probe.js';
 	import { search } from '#lib/search.svelte.js';
 	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
 	import OfflineBanner from '#lib/components/OfflineBanner.svelte';
@@ -21,12 +22,7 @@
 
 	$effect(() => {
 		const id = setInterval(async () => {
-			try {
-				const res = await fetch('/api/health');
-				online = res.ok && (await res.json()).online === true;
-			} catch {
-				online = false;
-			}
+			online = await probeRegistry();
 		}, PROBE_INTERVAL_MS);
 		return () => clearInterval(id);
 	});

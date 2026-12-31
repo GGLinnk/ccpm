@@ -4,6 +4,7 @@
 	import { SignalSlash } from '@steeze-ui/heroicons';
 	import LanguageSwitcher from '#lib/components/LanguageSwitcher.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
+	import { probeRegistry } from '#lib/registry/probe.js';
 
 	// Retry backoff: each phase waits longer between probes, and the last one never ends.
 	const SCHEDULE: { waitSeconds: number; probes: number }[] = [
@@ -29,7 +30,7 @@
 	let seconds = $state(intervalFor(0));
 	let checking = $state(false);
 
-	// Counts down, probes the same-origin health route at zero and reloads once the server is back.
+	// Counts down, probes the registry at zero and reloads once it answers.
 	// A failed probe starts the next scheduled wait.
 	$effect(() => {
 		const tick = async () => {
@@ -37,14 +38,9 @@
 			seconds -= 1;
 			if (seconds > 0) return;
 			checking = true;
-			try {
-				const res = await fetch('/api/health');
-				if (res.ok && (await res.json()).online === true) {
-					location.reload();
-					return;
-				}
-			} catch {
-				/* still offline */
+			if (await probeRegistry()) {
+				location.reload();
+				return;
 			}
 			attempts += 1;
 			checking = false;
