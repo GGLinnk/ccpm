@@ -13,7 +13,7 @@ use ccpm_toolchain::Toolchain;
 use ccpm_workspace::LoadedPackage;
 
 use crate::error::{Error, Result};
-use crate::layout::BuildLayout;
+use crate::layout::{BuildLayout, create_dir};
 use crate::{compile, dependencies, fingerprint, flags, sources};
 
 /// The inputs to a build.
@@ -205,14 +205,6 @@ pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
         elf,
         compiled,
         up_to_date,
-    })
-}
-
-/// Create a directory and every missing parent.
-fn create_dir(path: &Path) -> Result<()> {
-    fs::create_dir_all(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
     })
 }
 

@@ -5,7 +5,6 @@
 //! library may opt into `merge = "source"` to be compiled inline instead.
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_backend::CompileLanguage;
@@ -14,7 +13,7 @@ use ccpm_manifest::{BuildConfig, Dependency, Manifest, MergeMode};
 
 use crate::compile::{CompileSettings, compile_package};
 use crate::error::{Error, Result};
-use crate::layout::BuildLayout;
+use crate::layout::{BuildLayout, create_dir};
 use crate::sources::{SourceFile, collect_sources};
 
 /// The linkable inputs contributed by a consumer's library dependencies.
@@ -171,12 +170,4 @@ fn discover(
 fn dedup_in_place(paths: &mut Vec<PathBuf>) {
     let mut seen = BTreeSet::new();
     paths.retain(|path| seen.insert(path.clone()));
-}
-
-/// Create a directory and every missing parent.
-fn create_dir(path: &Path) -> Result<()> {
-    fs::create_dir_all(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })
 }

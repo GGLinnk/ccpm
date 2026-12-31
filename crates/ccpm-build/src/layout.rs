@@ -1,8 +1,11 @@
 //! Output directory layout of a build.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use ccpm_core::{Profile, Target};
+
+use crate::error::{Error, Result};
 
 /// The filesystem layout of a build's output directory,
 /// `<package>/target/<target>/<profile>`.
@@ -71,6 +74,14 @@ impl BuildLayout {
     pub fn fingerprint(&self) -> PathBuf {
         self.profile_dir.join("fingerprint")
     }
+}
+
+/// Create a directory and every missing parent.
+pub(crate) fn create_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 #[cfg(test)]
