@@ -104,22 +104,15 @@ impl LoadedPackage {
             .cloned()
     }
 
-    /// The configuration for `profile`, merging the workspace layer beneath
-    /// the member layer field by field.
+    /// The configuration of `profile`.
+    ///
+    /// It is that of the workspace root for a member, and the package's own otherwise.
     pub fn effective_profile(&self, profile: Profile) -> ProfileConfig {
-        let workspace_layer = self
+        let owner = self
             .workspace
             .as_ref()
-            .and_then(|workspace| workspace.manifest().profile.get(&profile))
-            .cloned()
-            .unwrap_or_default();
-        let member_layer = self
-            .manifest
-            .profile
-            .get(&profile)
-            .cloned()
-            .unwrap_or_default();
-        merge_profile(workspace_layer, member_layer)
+            .map_or(&self.manifest, WorkspaceRoot::manifest);
+        owner.profile.get(&profile).cloned().unwrap_or_default()
     }
 }
 
@@ -147,12 +140,3 @@ fn discover_workspace(
     Ok(None)
 }
 
-/// Overlay `over` onto `base`, taking each set field from `over`.
-fn merge_profile(base: ProfileConfig, over: ProfileConfig) -> ProfileConfig {
-    ProfileConfig {
-        opt_level: over.opt_level.or(base.opt_level),
-        debug: over.debug.or(base.debug),
-        strip: over.strip.or(base.strip),
-        lto: over.lto.or(base.lto),
-    }
-}

@@ -76,7 +76,7 @@ fn reports_a_missing_manifest() {
 }
 
 #[test]
-fn discovers_a_workspace_member_and_merges_settings() {
+fn a_member_takes_the_targets_and_profiles_of_the_workspace_root() {
     let temp = TempDir::new().unwrap();
     write_manifest(temp.path(), WORKSPACE_ROOT);
     let app_dir = temp.path().join("app");
@@ -101,10 +101,10 @@ fn discovers_a_workspace_member_and_merges_settings() {
         Some(BackendKind::new("llvm").unwrap()),
     );
 
-    // The release profile takes opt-level from the member and strip from the
-    // workspace; debug is set by neither.
+    // The profiles of a workspace are those of its root: a member's are ignored, so that
+    // one build of the workspace compiles a shared library one way.
     let release = loaded.effective_profile(Profile::Release);
-    assert_eq!(release.opt_level, Some(3));
+    assert_eq!(release.opt_level, None);
     assert_eq!(release.strip, Some(true));
     assert_eq!(release.debug, None);
 }
