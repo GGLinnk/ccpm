@@ -358,7 +358,10 @@ mod tests {
             load_last_run(&path)
         };
 
-        assert!(matches!(load("yesterday"), Err(LastRunError::NotSeconds(_))));
+        assert!(matches!(
+            load("yesterday"),
+            Err(LastRunError::NotSeconds(_))
+        ));
         assert!(matches!(
             load(&u64::MAX.to_string()),
             Err(LastRunError::OutOfRange { seconds: u64::MAX }),
@@ -391,10 +394,7 @@ mod tests {
         .join();
         assert!(panicked.is_err());
 
-        assert!(matches!(
-            service.request_manual(),
-            ManualOutcome::Scheduled
-        ));
+        assert!(matches!(service.request_manual(), ManualOutcome::Scheduled));
     }
 
     #[test]

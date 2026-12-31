@@ -88,10 +88,7 @@ impl PackageBackend for NativePackageBackend {
     }
 
     fn installed(&self, name: &str) -> Result<bool> {
-        self.state()
-            .client
-            .installed(name)
-            .map_err(provider_error)
+        self.state().client.installed(name).map_err(provider_error)
     }
 
     fn ensure_installed(&self, packages: &[String]) -> Result<()> {

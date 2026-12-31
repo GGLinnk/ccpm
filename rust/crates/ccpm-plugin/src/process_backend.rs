@@ -121,13 +121,13 @@ impl ProcessBackend {
 
     /// Send one request over the shared connection.
     fn call(&self, request: Request) -> ccpm_backend::Result<Reply> {
-        let mut connection =
-            self.inner
-                .connection
-                .lock()
-                .map_err(|_| ccpm_backend::Error::Io {
-                    source: Box::new(Error::ConnectionAbandoned),
-                })?;
+        let mut connection = self
+            .inner
+            .connection
+            .lock()
+            .map_err(|_| ccpm_backend::Error::Io {
+                source: Box::new(Error::ConnectionAbandoned),
+            })?;
         connection.call(&request)
     }
 }
@@ -441,7 +441,10 @@ mod tests {
         let error = backend.installed("switch-glm").unwrap_err();
 
         let shown = ccpm_core::error_chain(&error);
-        assert!(shown.contains("the plugin connection is unusable"), "{shown}");
+        assert!(
+            shown.contains("the plugin connection is unusable"),
+            "{shown}"
+        );
     }
 
     #[test]

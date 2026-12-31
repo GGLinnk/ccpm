@@ -39,7 +39,10 @@ mod tests {
     fn buckets_a_name_outside_ascii_between_its_characters() {
         // The second byte of this name is inside its second character.
         assert_eq!(index_path("aébc"), "aé/bc/aébc");
-        assert_eq!(index_path("日本語のパッケージ"), "日本/語の/日本語のパッケージ");
+        assert_eq!(
+            index_path("日本語のパッケージ"),
+            "日本/語の/日本語のパッケージ"
+        );
         assert_eq!(index_path("é"), "1/é");
         assert_eq!(index_path("éé"), "2/éé");
         assert_eq!(index_path("abé"), "3/a/abé");
