@@ -5,7 +5,6 @@
 
 mod auth;
 mod error;
-mod logging;
 mod mirror;
 mod ops;
 mod schedule;
@@ -15,6 +14,7 @@ mod storage;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use ccpm_logging::LogFormat;
 use clap::{Parser, Subcommand};
 
 /// The ccpkg registry server.
@@ -30,7 +30,7 @@ struct Cli {
     log_level: String,
     /// How log records are rendered.
     #[arg(long, env = "CCPKG_LOG_FORMAT", default_value = "human", global = true)]
-    log_format: logging::LogFormat,
+    log_format: LogFormat,
 }
 
 /// The ccpkg server operations.
@@ -59,7 +59,7 @@ enum Command {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    logging::init(&cli.log_level, cli.log_format).context("initializing logging")?;
+    ccpm_logging::init(&cli.log_level, cli.log_format).context("initializing logging")?;
     match cli.command {
         Command::Serve {
             addr,

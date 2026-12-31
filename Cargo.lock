@@ -183,6 +183,7 @@ dependencies = [
  "anyhow",
  "base64",
  "ccpm-ccpkg",
+ "ccpm-logging",
  "ccpm-pacman",
  "clap",
  "serde",
@@ -192,7 +193,6 @@ dependencies = [
  "thiserror",
  "tiny_http",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
