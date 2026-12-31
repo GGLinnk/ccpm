@@ -110,10 +110,34 @@ logging = []
 online = ["dep:switch-curl", "netlib/http2"]
 ```
 
-Each active feature of a package is a define of its own sources: `online` is `CCPM_FEATURE_ONLINE`.
-The sources that include its headers do not see it.
-A name reads there in capitals, with `_` for every other character than an ASCII letter or digit.
 An optional dependency nothing names with `dep:` is a feature of the same name.
+
+Each active feature is a define, under two names:
+
+| Define | Who sees it |
+| --- | --- |
+| `CCPM_FEATURE_<FEATURE>` | The sources of the package alone. |
+| `CCPM_PACKAGE_<PACKAGE>_FEATURE_<FEATURE>` | The package and every source that can include its headers. |
+
+Names read there in capitals, with `_` for every other character than an ASCII letter or digit.
+Two features that would give one define are refused, of one package or of two.
+
+**In a header, test the long name.**
+A header is compiled again in each source that includes it, and only the long name reads the same in all of them.
+With the short one, a library and its user would declare two different things, without any message.
+
+```c
+typedef struct {
+    int socket;
+#ifdef CCPM_PACKAGE_NETLIB_FEATURE_TLS
+    void *session;
+#endif
+} netlib_connection;
+```
+
+A header tests the features of its own package and of the packages it depends on.
+A `merge = "source"` library reads the headers of the application, but not those of its other libraries:
+a header of the application that such a library includes tests the application's features alone.
 
 `build`, `run` and `tree` take the features of the packages they operate on:
 
