@@ -32,8 +32,8 @@ enum PlannedPackage {
 }
 
 impl<'a> TargetPlan<'a> {
-    /// Plan the packages of `build` into the `target` directory of the project,
-    /// with the features `features` activates.
+    /// Plan the packages of `build` into the `target` directory of the project.
+    /// `features` is what the build activates.
     pub(super) fn new(
         project: &Project,
         profile: Profile,

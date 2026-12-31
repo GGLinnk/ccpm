@@ -42,8 +42,9 @@ pub fn activate(
 
 /// Refuse a value of `request` that no root can take.
 ///
-/// A root takes `feature` when it has it, `dependency/feature` when it declares the dependency,
-/// and `name/feature` when `name` is its own and it has the feature.
+/// A root takes `feature` when it has it.
+/// It takes `dependency/feature` when it declares the dependency.
+/// It takes `name/feature` when `name` is its own and it has the feature.
 ///
 /// # Errors
 ///

@@ -23,8 +23,8 @@ pub(super) struct MemberEntry {
 impl MemberEntry {
     /// The dependency the member declares, from the one the root shares.
     ///
-    /// `optional` is the member's, the features are those of both,
-    /// and `default-features` is the member's when it sets it.
+    /// `optional` is the member's, and the features are those of both.
+    /// The member's `default-features` wins when it sets one.
     pub(super) fn applied_to(self, shared: Dependency) -> Dependency {
         let says_nothing =
             !self.optional && self.features.is_empty() && self.default_features.is_none();

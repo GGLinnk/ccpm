@@ -18,8 +18,8 @@ use crate::plan::path_directories;
 /// A workspace resolves every member the backend builds for the target, whatever is selected.
 /// Its members are listed in the lockfile, and its paths are relative to its root.
 /// Every feature of those members is in the graph, so the lockfile holds for any of them.
-/// What `held` locks is kept, as [`ccpm_resolver::resolve`] does,
-/// which `needed` says what has to be available of.
+/// What `held` locks is kept, as [`ccpm_resolver::resolve`] does.
+/// Only what `needed` builds has to be available, everything when it is none.
 ///
 /// # Errors
 ///

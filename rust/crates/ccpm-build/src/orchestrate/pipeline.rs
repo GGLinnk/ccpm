@@ -15,8 +15,7 @@ use crate::orchestrate::{BuildReport, BuildRequest};
 ///
 /// # Errors
 ///
-/// A feature no selected package has, and locking, resolution and planning failures,
-/// stop the build before any step runs.
+/// An unknown feature, a locking, resolution or planning failure stops the build before any step.
 /// A failed step or packaging leaves the others running, and each is reported.
 pub fn build(request: &BuildRequest<'_>) -> Result<BuildReport> {
     let project = request.project;

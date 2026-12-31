@@ -8,8 +8,9 @@ pub fn feature_define(name: &str) -> String {
     format!("{FEATURE_PREFIX}{}", define_token(name))
 }
 
-/// Uppercase a name and map every character but an ASCII letter or digit to `_`,
-/// so it can stand in a C preprocessor identifier.
+/// A name as a part of a C preprocessor identifier.
+///
+/// ASCII letters are uppercased, and every character but a letter or a digit is `_`.
 pub fn define_token(value: &str) -> String {
     value
         .chars()

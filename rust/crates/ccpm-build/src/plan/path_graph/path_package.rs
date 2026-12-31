@@ -13,7 +13,7 @@ pub(in crate::plan) struct PathPackage {
     pub directory: PathBuf,
     /// The package's `[lib]` table, absent when it has nothing to build.
     pub library: Option<Library>,
-    /// The dependencies its own manifest declares for the target.
+    /// The dependencies its own manifest declares that the build takes for the target.
     pub declared: BTreeMap<String, Dependency>,
     /// Indices of the packages its own manifest depends on by path.
     pub(super) dependencies: Vec<usize>,

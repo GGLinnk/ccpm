@@ -36,8 +36,8 @@ use crate::features::{
 ///
 /// A dependency cannot be found or read, or no version meets every requirement on it.
 /// A feature is asked of a package that does not have it.
-/// [`Error::LockedPackagesUnavailable`] when a needed package `held` locks is neither installed
-/// nor served. One nothing needs keeps what `held` records.
+/// [`Error::LockedPackagesUnavailable`] when a needed locked package is not installed nor served.
+/// A package nothing needs keeps what `held` records.
 pub fn resolve(
     root_manifest: &Manifest,
     root_dir: &Path,
@@ -69,8 +69,8 @@ pub fn resolve(
 ///
 /// The manifests of path dependencies are read from disk.
 /// A registry package `held` does not record is left out.
-/// An optional dependency is in the graph when `locked` turns it on,
-/// and `locked` left out activates every feature of the manifest.
+/// An optional dependency is in the graph when `locked` turns it on.
+/// No `locked` activates every feature of the manifest.
 ///
 /// # Errors
 ///
@@ -237,8 +237,9 @@ impl<'a> Walker<'a> {
         });
     }
 
-    /// Resolve a manifest's dependencies for the build target that the locked activation builds:
-    /// its global `[dependencies]` overlaid with the target's overlay.
+    /// Resolve the dependencies of a manifest that the locked activation builds for the target.
+    ///
+    /// They are its global `[dependencies]` overlaid with the target's overlay.
     fn resolve_manifest_dependencies(
         &mut self,
         manifest: &Manifest,

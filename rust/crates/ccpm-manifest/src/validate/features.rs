@@ -57,8 +57,7 @@ fn check_requested<'a>(
     Ok(())
 }
 
-/// Check what each feature is called and includes, that each optional dependency can be
-/// activated, and that no features include one another.
+/// Check the names, the values and the cycles of `[features]`, and its optional dependencies.
 fn check_table(manifest: &Manifest) -> Result<(), FeatureTableError> {
     if let Some(name) = manifest.features.keys().find(|name| !is_name(name)) {
         return Err(FeatureTableError::InvalidName {

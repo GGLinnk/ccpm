@@ -13,8 +13,8 @@ const FEATURE_KEYS: [&str; 3] = ["optional", "features", "default-features"];
 /// Add or replace a dependency in a manifest's `[dependencies]` table,
 /// preserving the surrounding formatting and comments.
 ///
-/// A replaced entry keeps its `optional`, `features` and `default-features`,
-/// unless `dependency` says otherwise, so `[features]` still finds what it names.
+/// A replaced entry keeps the feature keys that `dependency` leaves unset.
+/// `[features]` so still finds what it names.
 pub fn add_dependency(manifest_text: &str, name: &str, dependency: &Dependency) -> Result<String> {
     let mut document = parse(manifest_text)?;
     let table = document[DEPENDENCIES].or_insert(toml_edit::table());
